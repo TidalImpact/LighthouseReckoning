@@ -115,6 +115,71 @@ bool LighthouseReckoning::_resetNonceCounter() {
     return _storeNonceCounter(0);
 }
 
+
+// ================================================================
+// nRF52 (Adafruit-based cores, e.g. Seeed XIAO nRF52840) — InternalFS / LittleFS
+// Not for the Arduino mbed core (Nano 33 BLE).
+// ================================================================
+
+#elif defined(ARDUINO_ARCH_NRF52) && !defined(ARDUINO_ARCH_MBED)
+
+#include <Adafruit_LittleFS.h>
+#include <InternalFileSystem.h>
+
+using namespace Adafruit_LittleFS_Namespace;
+
+static const char* NONCE_FILE = "/lhr_nonce.bin";
+
+bool LighthouseReckoning::_storageInit() {
+    return InternalFS.begin();
+}
+
+bool LighthouseReckoning::_loadNonceCounter(uint32_t* counter) {
+    if (counter == nullptr) {
+        return false;
+    }
+
+    *counter = 0;
+
+    File file(InternalFS);
+    if (!file.open(NONCE_FILE, FILE_O_READ)) {
+        return false;   // no file yet → "no value stored yet"
+    }
+
+    uint32_t value = 0;
+    int bytesRead = file.read(reinterpret_cast<uint8_t*>(&value), sizeof(value));
+    file.close();
+
+    if (bytesRead != (int)sizeof(value) || value == 0xFFFFFFFFUL) {
+        return false;
+    }
+
+    *counter = value;
+    return true;
+}
+
+bool LighthouseReckoning::_storeNonceCounter(uint32_t counter) {
+    File file(InternalFS);
+    if (!file.open(NONCE_FILE, FILE_O_WRITE)) {
+        return false;
+    }
+
+    file.seek(0);
+    size_t written = file.write(reinterpret_cast<const uint8_t*>(&counter), sizeof(counter));
+    file.close();
+
+    return written == sizeof(counter);
+}
+
+bool LighthouseReckoning::_setNonceCounter(uint32_t counter) {
+    return _storeNonceCounter(counter);
+}
+
+bool LighthouseReckoning::_resetNonceCounter() {
+    return _storeNonceCounter(0);
+}
+
+
 #endif // board selection
 
 #endif // LHR_ENCRYPTION_SUPPORTED

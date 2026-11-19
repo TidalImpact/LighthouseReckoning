@@ -75,7 +75,8 @@
 //
 
 #if defined(ESP_PLATFORM) || defined(ESP32) || defined(ARDUINO_ARCH_ESP32) || \
-    defined(ARDUINO_ARCH_RP2040) || defined(PICO_RP2040) || defined(PICO_RP2350)
+    defined(ARDUINO_ARCH_RP2040) || defined(PICO_RP2040) || defined(PICO_RP2350) || \
+    (defined(ARDUINO_ARCH_NRF52) && !defined(ARDUINO_ARCH_MBED))
   #define LHR_ENCRYPTION_SUPPORTED 1
 #else
   #define LHR_ENCRYPTION_SUPPORTED 0   // classic AVR Arduinos etc. → no encryption code
