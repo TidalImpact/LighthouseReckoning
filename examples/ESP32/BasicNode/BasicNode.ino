@@ -1,7 +1,15 @@
-// ============================================================
-// Lighthouse Reckoning — Node example (ESP32 + SX1262)
-// Sends a random 16-byte test payload to Home every 10s.
-// ============================================================
+/**************************************************************************
+ * Library:    Lighthouse Reckoning
+ * File:       BasicNode.ino
+ * Author:     Fynn Jannis Schulz
+ * Co-Design:  Jan Schulz
+ * Version:    1.3.0
+ * Platform:   ESP32 + SX1262
+ * Description:
+ *   Node example. Sends a random 16-byte test payload to Home every 10 s.
+ *
+ * License:    MIT
+ **************************************************************************/
 
 //#define LHR_DEBUG
 #include <RadioLib.h>
@@ -89,14 +97,13 @@ void setup() {
     radio = new SX1262(new Module(PIN_CS, PIN_DIO1, PIN_RST, PIN_BUSY));
 
     int state = radio->begin(LORA_FREQ);
-    configureLoraRadio();
-
     Serial.print("Init: ");
     Serial.println(state);
     if (state != RADIOLIB_ERR_NONE) {
         Serial.println("Initialization failed! Check the wiring and power supply.");
         while (true) { delay(1000); }
     }
+    configureLoraRadio();
 
     setupLoRaReceiveInterrupt();
 

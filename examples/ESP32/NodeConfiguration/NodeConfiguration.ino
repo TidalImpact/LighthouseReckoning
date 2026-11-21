@@ -1,12 +1,21 @@
-// ============================================================
-// Lighthouse Reckoning — Configuration example (ESP32 + SX1262)
-// Shows all configurable LHR parameters including duty cycle.
-// ============================================================
+/**************************************************************************
+ * Library:    Lighthouse Reckoning
+ * File:       NodeConfiguration.ino
+ * Author:     Fynn Jannis Schulz
+ * Co-Design:  Jan Schulz
+ * Version:    1.3.0
+ * Platform:   ESP32 + SX1262
+ * Description:
+ *   Configuration example. Shows all configurable LHR parameters.
+ *
+ * License:    MIT
+ **************************************************************************/
 
 //#define LHR_DEBUG
 #include <RadioLib.h>
 #include <LighthouseReckoning.h>
 #include <SPI.h>
+
 
 // ---------------- Pins ----------------
 #define LORA_MISO_PIN   16
@@ -56,7 +65,6 @@ void configureLoraRadio() {
     Serial.println("LoRa configured.");
 }
 
-
 uint32_t getDeviceId() {
     uint64_t mac = ESP.getEfuseMac();
     return (uint32_t)(mac >> 32) ^ (uint32_t)(mac & 0xFFFFFFFF);
@@ -70,7 +78,7 @@ void IRAM_ATTR onDio1Rise() {
 void setupLoRaReceiveInterrupt() {
     pinMode(PIN_DIO1, INPUT);
     attachInterrupt(digitalPinToInterrupt(PIN_DIO1),
-                     onDio1Rise,
+                     onDio1Rise,     // ISR callback for TX-done / packet reception
                      RISING);
 }
 
@@ -85,17 +93,17 @@ void setup() {
 
     startSPILora();
 
+    // Create radio module
     radio = new SX1262(new Module(PIN_CS, PIN_DIO1, PIN_RST, PIN_BUSY));
 
     int state = radio->begin(LORA_FREQ);
-    configureLoraRadio();
-
     Serial.print("Init: ");
     Serial.println(state);
     if (state != RADIOLIB_ERR_NONE) {
         Serial.println("Initialization failed! Check the wiring and power supply.");
         while (true) { delay(1000); }
     }
+    configureLoraRadio();
 
     setupLoRaReceiveInterrupt();
 
@@ -136,7 +144,8 @@ void setup() {
     // lhr.setMinimumAcceptedHops(1);   // reject Home directly, e.g.
 
     // ── Duty Cycle ───────────────────────────────────────────
-    // EU868 default is 1% per hour — enabled by default.
+    // Duty-cycle limiting is OFF by default. Enable it with the EU868
+    // default of 1% per hour:
     lhr.setDutyCycleLimit(1.0f);
 
     // Or set a fixed ms budget per hour instead:

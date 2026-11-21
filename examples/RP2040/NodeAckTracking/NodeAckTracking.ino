@@ -1,7 +1,16 @@
-// ============================================================
-// Lighthouse Reckoning — Send with ACK example (Raspberry Pi Pico + SX1262)
-// Sends a test payload every 10s and tracks per-hop confirmation.
-// ============================================================
+/**************************************************************************
+ * Library:    Lighthouse Reckoning
+ * File:       NodeAckTracking.ino
+ * Author:     Fynn Jannis Schulz
+ * Co-Design:  Jan Schulz
+ * Version:    1.3.0
+ * Platform:   Raspberry Pi Pico / Pico 2 + SX1262
+ * Description:
+ *   Send-with-ACK example. Sends a test payload every 10 s and tracks
+ *   per-hop confirmation.
+ *
+ * License:    MIT
+ **************************************************************************/
 
 //#define LHR_DEBUG
 #include <RadioLib.h>
@@ -16,9 +25,9 @@
 #define LORA_MOSI_PIN   19
 #define LORA_SCK_PIN    18
 #define PIN_CS          17
-#define PIN_DIO1        20
-#define PIN_RST         21
-#define PIN_BUSY        22
+#define PIN_DIO1        22
+#define PIN_RST         20
+#define PIN_BUSY        21
 
 // ---------------- LoRa radio settings ----------------
 constexpr float    LORA_FREQ     = 868.0;
@@ -62,7 +71,7 @@ void configureLoraRadio() {
     Serial.println("LoRa configured.");
 }
 
-uint32_t getPicoId() {
+uint32_t getDeviceId() {
     pico_unique_board_id_t id;
     pico_get_unique_board_id(&id);
     return ((uint32_t)id.id[4] << 24) |
@@ -98,14 +107,13 @@ void setup() {
     radio = new SX1262(new Module(PIN_CS, PIN_DIO1, PIN_RST, PIN_BUSY));
 
     int state = radio->begin(LORA_FREQ);
-    configureLoraRadio();
-
     Serial.print("Init: ");
     Serial.println(state);
     if (state != RADIOLIB_ERR_NONE) {
         Serial.println("Initialization failed! Check the wiring and power supply.");
         while (true) { delay(1000); }
     }
+    configureLoraRadio();
 
     setupLoRaReceiveInterrupt();
 
@@ -121,7 +129,9 @@ void setup() {
     // lhr_err_t encErr = lhr.enableEncryption(true);
     // Serial.printf("enableEncryption() -> %d\n", encErr);
 
-    lhr.beginAsNode(radio, getPicoId());
+    lhr.beginAsNode(radio, getDeviceId());
+
+    Serial.println("Setup done.");
 }
 
 void loop() {

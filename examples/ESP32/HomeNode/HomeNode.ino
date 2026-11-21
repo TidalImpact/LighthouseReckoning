@@ -1,11 +1,22 @@
-// ============================================================
-// Lighthouse Reckoning — Home node example (ESP32 + SX1262)
-// ============================================================
+/**************************************************************************
+ * Library:    Lighthouse Reckoning
+ * File:       HomeNode.ino
+ * Author:     Fynn Jannis Schulz
+ * Co-Design:  Jan Schulz
+ * Version:    1.3.0
+ * Platform:   ESP32 + SX1262
+ * Description:
+ *   Home node example. Receives DATA packets from the mesh and prints
+ *   source Id, TTL and payload.
+ *
+ * License:    MIT
+ **************************************************************************/
 
 //#define LHR_DEBUG
 #include <RadioLib.h>
 #include <LighthouseReckoning.h>
 #include <SPI.h>
+
 
 // ---------------- Pins ----------------
 #define LORA_MISO_PIN   16
@@ -69,7 +80,6 @@ void setupLoRaReceiveInterrupt() {
                      RISING);
 }
 
-
 // ============================================================
 // LHR callback — fires whenever a DATA packet reaches Home
 // ============================================================
@@ -84,8 +94,10 @@ void onDataReceived(uint8_t* buf, size_t len) {
     uint8_t* payload    = buf + LHR_DATA_OFFSET_PAYLOAD;
     size_t   payloadLen = len - LHR_DATA_HEADER_LEN;
 
-    Serial.printf("\n[HOME] Packet from 0x%08X | TTL: %d | %d bytes\n",
-        sourceId, buf[LHR_DATA_OFFSET_TTL], payloadLen);
+    Serial.printf("\n[HOME] Packet from 0x%08lX | TTL: %u | %u bytes\n",
+        (unsigned long)sourceId,
+        (unsigned)buf[LHR_DATA_OFFSET_TTL],
+        (unsigned)payloadLen);
 
     Serial.print("[HOME] Payload: ");
     for (size_t i = 0; i < payloadLen; i++) {
@@ -109,14 +121,13 @@ void setup() {
     radio = new SX1262(new Module(PIN_CS, PIN_DIO1, PIN_RST, PIN_BUSY));
 
     int state = radio->begin(LORA_FREQ);
-    configureLoraRadio();
-
     Serial.print("Init: ");
     Serial.println(state);
     if (state != RADIOLIB_ERR_NONE) {
         Serial.println("Initialization failed! Check the wiring and power supply.");
         while (true) { delay(1000); }
     }
+    configureLoraRadio();
 
     setupLoRaReceiveInterrupt();
 

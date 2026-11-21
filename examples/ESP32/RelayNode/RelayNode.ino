@@ -1,8 +1,16 @@
-// ============================================================
-// Lighthouse Reckoning — Relay node example (ESP32 + SX1262)
-// This node forwards DATA packets toward Home automatically.
-// No application payload is sent — the node acts as a pure mesh relay.
-// ============================================================
+/**************************************************************************
+ * Library:    Lighthouse Reckoning
+ * File:       RelayNode.ino
+ * Author:     Fynn Jannis Schulz
+ * Co-Design:  Jan Schulz
+ * Version:    1.3.0
+ * Platform:   ESP32 + SX1262
+ * Description:
+ *   Relay node example. Forwards DATA packets toward Home automatically.
+ *   No application payload is sent — the node acts as a pure mesh relay.
+ *
+ * License:    MIT
+ **************************************************************************/
 
 //#define LHR_DEBUG
 #include <RadioLib.h>
@@ -11,7 +19,6 @@
 
 
 // ---------------- Pins ----------------
-
 #define LORA_MISO_PIN   16
 #define LORA_MOSI_PIN   8
 #define LORA_SCK_PIN    18
@@ -88,14 +95,13 @@ void setup() {
     radio = new SX1262(new Module(PIN_CS, PIN_DIO1, PIN_RST, PIN_BUSY));
 
     int state = radio->begin(LORA_FREQ);
-    configureLoraRadio();
-
     Serial.print("Init: ");
     Serial.println(state);
     if (state != RADIOLIB_ERR_NONE) {
         Serial.println("Initialization failed! Check the wiring and power supply.");
         while (true) { delay(1000); }
     }
+    configureLoraRadio();
 
     setupLoRaReceiveInterrupt();
 
@@ -112,6 +118,8 @@ void setup() {
     // Serial.printf("enableEncryption() -> %d\n", encErr);
 
     lhr.beginAsNode(radio, getDeviceId());
+
+    Serial.println("Setup done.");
 }
 
 void loop() {

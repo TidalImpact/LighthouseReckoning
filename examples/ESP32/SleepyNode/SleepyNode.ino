@@ -1,15 +1,25 @@
-// ============================================================
-// Lighthouse Reckoning — Sleepy Node example (ESP32 + SX1262)
-// Demonstrates getNextUpdateInMs(): waits only as long as
-// necessary between update() calls instead of polling in a
-// tight loop. A DIO1 interrupt cuts the wait short at any time,
-// so incoming packets are never missed.
-// ============================================================
+/**************************************************************************
+ * Library:    Lighthouse Reckoning
+ * File:       SleepyNode.ino
+ * Author:     Fynn Jannis Schulz
+ * Co-Design:  Jan Schulz
+ * Version:    1.3.0
+ * Platform:   ESP32 + SX1262
+ * Description:
+ *   Sleepy Node example. Event-driven loop: the main loop only runs when one of
+ *   three events has been flagged, so the CPU is free to sleep in between:
+ *     - DIO1 interrupt (RX done / TX done)
+ *     - periodic send timer (our own data)
+ *     - one-shot LHR timer, armed from getNextUpdateInMs() (beacon, retry, ...)
+ *
+ * License:    MIT
+ **************************************************************************/
 
 //#define LHR_DEBUG
 #include <RadioLib.h>
 #include <LighthouseReckoning.h>
 #include <SPI.h>
+#include <esp_timer.h>
 
 
 // ---------------- Pins ----------------
@@ -37,11 +47,12 @@ constexpr unsigned long SEND_INTERVAL_MS = 10000;
 // ---------------- Globals ----------------
 SX1262*             radio;
 LighthouseReckoning lhr;
-unsigned long       lastSend = 0;
 
-// Set by the DIO1 ISR whenever RadioLib signals an event (RX done,
-// TX done, ...). The main loop checks this to cut a wait short.
-volatile bool dio1Triggered = false;
+// Event flags. The ISR and the timer callbacks only raise a flag,
+// loop() does the work.
+volatile bool dio1Triggered = false;   // DIO1 interrupt (RX done / TX done)
+volatile bool sendTimerWake = false;   // periodic send timer fired
+volatile bool lhrTimerWake  = false;   // LHR needs update() again
 
 
 // ============================================================
@@ -72,7 +83,7 @@ uint32_t getDeviceId() {
 // ── ISR ──────────────────────────────────────────────────────
 void IRAM_ATTR onDio1Rise() {
     lhr.handleDio1Rise();   // hand the event to LHR (safe from ISR context)
-    dio1Triggered = true;   // tell loop() to stop waiting and call update() now
+    dio1Triggered = true;   // flag the event, loop() calls update()
 }
 
 void setupLoRaReceiveInterrupt() {
@@ -80,6 +91,51 @@ void setupLoRaReceiveInterrupt() {
     attachInterrupt(digitalPinToInterrupt(PIN_DIO1),
                      onDio1Rise,     // ISR callback for TX-done / packet reception
                      RISING);
+}
+
+// ============================================================
+// Timers
+// ============================================================
+// Two timers wake the main loop, together with the DIO1 interrupt:
+//   - sendTimer: periodic, fires every SEND_INTERVAL_MS (our own data).
+//   - lhrTimer:  one-shot, re-armed after every update() to fire when
+//                LHR needs update() again (beacon, retry, TX watchdog).
+// The callbacks only raise a flag, the work happens in loop().
+
+esp_timer_handle_t sendTimer;
+esp_timer_handle_t lhrTimer;
+
+void sendTimerCallback(void* arg) {
+    sendTimerWake = true;
+}
+
+void lhrTimerCallback(void* arg) {
+    lhrTimerWake = true;
+}
+
+// Arms the one-shot LHR timer. 0 ms means "update() is due right now".
+void armLhrTimer(unsigned long ms) {
+    esp_timer_stop(lhrTimer);   // harmless if it is not running
+    if (ms == 0) {
+        lhrTimerWake = true;
+        return;
+    }
+    esp_timer_start_once(lhrTimer, (uint64_t)ms * 1000ULL);
+}
+
+void setupTimers() {
+    esp_timer_create_args_t args = {};
+
+    args.callback = sendTimerCallback;
+    args.name     = "lhr_send";
+    esp_timer_create(&args, &sendTimer);
+
+    args.callback = lhrTimerCallback;
+    args.name     = "lhr_update";
+    esp_timer_create(&args, &lhrTimer);
+
+    esp_timer_start_periodic(sendTimer, (uint64_t)SEND_INTERVAL_MS * 1000ULL);
+    lhrTimerWake = true;        // run the first update() right away
 }
 
 
@@ -97,14 +153,13 @@ void setup() {
     radio = new SX1262(new Module(PIN_CS, PIN_DIO1, PIN_RST, PIN_BUSY));
 
     int state = radio->begin(LORA_FREQ);
-    configureLoraRadio();
-
     Serial.print("Init: ");
     Serial.println(state);
     if (state != RADIOLIB_ERR_NONE) {
         Serial.println("Initialization failed! Check the wiring and power supply.");
         while (true) { delay(1000); }
     }
+    configureLoraRadio();
 
     setupLoRaReceiveInterrupt();
 
@@ -122,47 +177,28 @@ void setup() {
 
     lhr.beginAsNode(radio, getDeviceId());
 
+    setupTimers();
+
     Serial.println("Setup done.");
 }
 
 void loop() {
-    unsigned long now = millis();
-
-    // 1. How long until LHR's own state machines (beacon, retries, ...)
-    //    need update() called again?
-    unsigned long lhrWaitMs = lhr.getNextUpdateInMs();
-
-    // 2. How long until this sketch's own send interval is due?
-    unsigned long sinceLastSend = now - lastSend;
-    unsigned long sendWaitMs = (sinceLastSend >= SEND_INTERVAL_MS)
-                                   ? 0
-                                   : (SEND_INTERVAL_MS - sinceLastSend);
-
-    // 3. The earlier of the two deadlines decides how long we may wait.
-    unsigned long waitMs = min(lhrWaitMs, sendWaitMs);
-
-    // 4. Wait, but let a DIO1 interrupt cut the wait short at any time —
-    //    otherwise an incoming packet would sit unhandled until the
-    //    wait elapses on its own.
-    if (waitMs > 0) {
-        unsigned long waitStart = millis();
-        while ((unsigned long)(millis() - waitStart) < waitMs) {
-            if (dio1Triggered) {
-                dio1Triggered = false;
-                break;
-            }
-            delay(1);
-        }
+    // Nothing flagged: nothing to do. The CPU may sleep here (e.g. WFI).
+    if (!dio1Triggered && !sendTimerWake && !lhrTimerWake) {
+        delay(1);
+        return;
     }
 
-    // 5. Something is due now: LHR's timer, the send timer, or a
-    //    DIO1 event. Let LHR process it.
+    // 1. LHR work: received packets, TX completion, beacons, retries.
+    //    Flags are cleared BEFORE update(), so an event that arrives while
+    //    update() is running is kept for the next loop() pass.
+    dio1Triggered = false;
+    lhrTimerWake  = false;
     lhr.update();
 
-    // 6. Send our own data if its interval has elapsed.
-    now = millis();
-    if ((unsigned long)(now - lastSend) >= SEND_INTERVAL_MS) {
-        lastSend = now;
+    // 2. Own job: the send timer fired.
+    if (sendTimerWake) {
+        sendTimerWake = false;
 
         // Random test payload
         uint8_t payload[16];
@@ -173,4 +209,7 @@ void loop() {
         lhr_err_t result = lhr.sendData(payload, sizeof(payload));
         Serial.printf("sendData() -> %d\n", result);
     }
+
+    // 3. Arm the one-shot timer for the next time LHR needs update().
+    armLhrTimer(lhr.getNextUpdateInMs());
 }
