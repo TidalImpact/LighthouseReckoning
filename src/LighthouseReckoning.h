@@ -75,6 +75,17 @@
     #include <freertos/semphr.h>
 #endif
 
+#if LHR_ENCRYPTION_SUPPORTED
+  #if defined(ESP32)
+    #include <Preferences.h>          // NVS nonce store (library discovery)
+  #elif defined(ARDUINO_ARCH_RP2040)
+    #include <EEPROM.h>               // EEPROM nonce store
+  #elif defined(ARDUINO_ARCH_NRF52) && !defined(ARDUINO_ARCH_MBED)
+    #include <Adafruit_LittleFS.h>    // LittleFS nonce store
+    #include <InternalFileSystem.h>
+  #endif
+#endif
+
 // ================================================================
 // Version
 // ================================================================
