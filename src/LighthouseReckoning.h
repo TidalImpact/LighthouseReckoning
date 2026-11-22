@@ -836,6 +836,7 @@ private:
     // ------------------------------------------------------------------
 
     int       _findNeighbor       (uint32_t Id);
+    bool      _isAdmissibleNeighbor(uint8_t hops) const;
     lhr_err_t _updateNeighbor     (uint32_t Id, uint8_t hops, float rssi);
     int       _findBestNeighbor   ();
     void      _resetNeighborTable ();

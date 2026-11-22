@@ -299,12 +299,23 @@ int LighthouseReckoning::_findNeighbor(uint32_t Id) {
     return -1;
 }
 
+bool LighthouseReckoning::_isAdmissibleNeighbor(uint8_t hops) const {
+    if ((int)hops + 1 >= LHR_HOPS_NO_ROUTE) return false;   // would make us 255 = "no route"
+    if (_hopsToHome == LHR_HOPS_NO_ROUTE)   return true;    // no route yet: take any valid neighbour
+    return hops < _hopsToHome;                              // otherwise only strictly closer than us
+}
+
 lhr_err_t LighthouseReckoning::_updateNeighbor(uint32_t Id, uint8_t hops, float rssi) {
     if (hops < _minimumAcceptedHops) {
         LHR_DEBUG_PRINTLN("[ROUTE] minimumAcceptedHops: rejecting 0x%08X (hops=%d < min=%d)", Id, hops, _minimumAcceptedHops);
         return LHR_OK;
     }
     int index = _findNeighbor(Id);
+
+    if (index < 0 && !_isAdmissibleNeighbor(hops)) {
+        LHR_DEBUG_PRINTLN("[ROUTE] Not admitting 0x%08X (hops=%d, own=%d)", Id, hops, _hopsToHome);
+        return LHR_OK;
+    }
 
     if (index >= 0) {
         _neighbors[index].hops_to_home = hops;
@@ -447,6 +458,10 @@ int LighthouseReckoning::_findBestNeighbor() {
 
     _bestNeighborId       = _neighbors[bestIdx].Id;
     _hopsToHome           = _neighbors[bestIdx].hops_to_home + 1;       // _hopsToHome = min(_neighbors[bestIdx].hops_to_home + 1, (int)LHR_HOPS_NO_ROUTE - 1); maybe later
+
+    if (secondIdx != -1 && _neighbors[secondIdx].hops_to_home >= _hopsToHome) {
+        secondIdx = -1;     // second best must be strictly closer than we are
+    }
 
     // Falls back to bestNeighborId when there's no distinct second-best
     // (e.g. only one neighbor known). This mirrors the special-case
