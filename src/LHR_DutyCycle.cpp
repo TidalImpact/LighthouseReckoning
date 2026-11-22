@@ -42,6 +42,14 @@ unsigned long LighthouseReckoning::_dutyCycleRemainingMs() const {
     return (_dutyCycleUsedMs >= limit) ? 0 : (limit - _dutyCycleUsedMs);
 }
 
+unsigned long LighthouseReckoning::_dutyCycleWindowRemainingMs() const {
+    if (!_useDutyCycleLimit) {
+        return 0;                       // no limit active, nothing to wait for
+    }
+    unsigned long elapsed = LHR_MILLIS() - _dutyCycleStartTime;   // unsigned diff: rollover-safe
+    return (elapsed >= LHR_DUTY_CYCLE_WINDOW_MS) ? 0 : (LHR_DUTY_CYCLE_WINDOW_MS - elapsed);
+}
+
 
 // ================================================================
 // Internal accounting

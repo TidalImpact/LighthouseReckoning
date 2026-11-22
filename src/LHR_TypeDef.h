@@ -169,6 +169,18 @@ constexpr uint32_t LHR_NONCE_BATCH_SIZE = 100;
 // many counter values are skipped
 
 
+constexpr uint8_t LHR_NDAT_MAX_ATTEMPTS = 5;
+// Maximum number of failed transmit attempts for one pending NDAT
+// (channel busy / radio error) before it is dropped.
+
+constexpr unsigned long LHR_NDAT_BUSY_BACKOFF_MS = 500;
+// Minimum extra wait after a CAD "channel busy" result before the NDAT is
+// retried (on top of the 0-500 ms random jitter).
+
+constexpr unsigned long LHR_NDAT_ERROR_BACKOFF_MS = 1000;
+// Minimum extra wait after a radio error before the NDAT is retried.
+
+
 // ================================================================
 // Protocol Constants — Duty Cycle
 // ================================================================

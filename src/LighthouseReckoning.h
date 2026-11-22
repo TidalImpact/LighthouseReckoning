@@ -712,6 +712,7 @@ private:
     bool          _ndatPending     = false;
     unsigned long _ndatScheduledMs = 0;   // LHR_MILLIS() when _sendNDAT() was called
     unsigned long _ndatJitterMs    = 0;   // the randomly chosen delay
+    uint8_t       _ndatAttempts    = 0;   // failed transmit attempts for the current pending NDAT
     unsigned long _lastTriggeredNdatMs = 0;
 
 
@@ -824,6 +825,7 @@ private:
     // ------------------------------------------------------------------
 
     void _sendNDAT        ();
+    void _rescheduleNdat  (lhr_tx_result_t result);
     void _sendRFCN        ();
     void _sendBeacon      ();
     void _sendNdatIfNeeded();
@@ -880,6 +882,7 @@ private:
     // Duty cycle calculations
     unsigned long _dutyCycleLimitMs() const;
     unsigned long _dutyCycleRemainingMs() const;
+    unsigned long _dutyCycleWindowRemainingMs() const;
 
     // Duty cycle accounting
     void _recordDutyCycleUsage(size_t len);

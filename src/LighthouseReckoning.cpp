@@ -342,9 +342,10 @@ lhr_update_result_t LighthouseReckoning::update() {
     }
 
     if (_ndatPending && !_waitingForDataRes && (LHR_MILLIS() - _ndatScheduledMs) >= _ndatJitterMs) {
-        _ndatPending = false;
         LHR_DEBUG_PRINTLN("[UPDATE] Sending pending NDAT");
         if (_hopsToHome == LHR_HOPS_NO_ROUTE) {
+            _ndatPending    = false;
+            _ndatAttempts   = 0;
             LHR_DEBUG_PRINTLN("[UPDATE] NDAT skipped (no route)");
             // No route to Home. Skip NDAT because it provides no useful
             // routing information and only wastes airtime.
@@ -355,12 +356,18 @@ lhr_update_result_t LighthouseReckoning::update() {
                 uint8_t buf[LHR_NDAT_ENC_LEN];
                 lhr_err_t err = _buildEncryptedNDAT(buf);
                 if (err != LHR_OK) {
+                    _ndatPending = false;
+                    _ndatAttempts = 0;
                     LHR_DEBUG_PRINTLN("[NDAT] Encrypted build failed, err=%d", err);
                     return LHR_UPDATE_TX_ERROR;
                 }
-                if (_transmit(buf, LHR_NDAT_ENC_LEN) != LHR_TX_OK) {
+                lhr_tx_result_t txr = _transmit(buf, LHR_NDAT_ENC_LEN);
+                if (txr != LHR_TX_OK) {
+                    _rescheduleNdat(txr);
                     return LHR_UPDATE_TX_ERROR;
                 }
+                _ndatPending            = false;
+                _ndatAttempts           = 0;
                 _lastTriggeredNdatMs    = LHR_MILLIS();
                 _lastAdvertisedHops     = _hopsToHome;              // Store the last advertised hop count to detect changes and advertise a new route faster when the current route changes.
                 return LHR_UPDATE_TX_NDAT;
@@ -368,9 +375,13 @@ lhr_update_result_t LighthouseReckoning::update() {
         #endif // LHR_ENCRYPTION_SUPPORTED
         uint8_t buf[LHR_NDAT_LEN];
         _buildNDAT(buf);
-        if (_transmit(buf, LHR_NDAT_LEN) != LHR_TX_OK) {
+        lhr_tx_result_t txr = _transmit(buf, LHR_NDAT_LEN);
+        if (txr != LHR_TX_OK) {
+            _rescheduleNdat(txr);
             return LHR_UPDATE_TX_ERROR;
         }
+        _ndatPending            = false;
+        _ndatAttempts           = 0;
         _lastTriggeredNdatMs    = LHR_MILLIS();
         _lastAdvertisedHops     = _hopsToHome;              // Store the last advertised hop count to detect changes and advertise a new route faster when the current route changes.
         return LHR_UPDATE_TX_NDAT;

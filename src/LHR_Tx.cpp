@@ -138,6 +138,43 @@ void LighthouseReckoning::_sendNDAT() {
     _ndatPending     = true;
 }
 
+// _rescheduleNdat is called when an NDAT transmit attempt did not go out.
+// It keeps the NDAT pending, picks a new send time (random jitter plus a
+// minimum wait that depends on why it failed) and gives up after
+// LHR_NDAT_MAX_ATTEMPTS failures. The time is stored in the same fields
+// update() and getNextUpdateInMs() already use, so sleepy nodes wake up
+// in time for the retry.
+void LighthouseReckoning::_rescheduleNdat(lhr_tx_result_t result) {
+    // Not counted as failures: the radio was still busy with an earlier TX,
+    // and a duty-cycle wait is not an error, only a delay until the window resets.
+    if (result != LHR_TX_RADIO_WORKING && result != LHR_TX_DUTY_CYCLE) {
+        if (++_ndatAttempts >= LHR_NDAT_MAX_ATTEMPTS) {
+            LHR_DEBUG_PRINTLN("[NDAT] Giving up after %u failed attempts", (unsigned int)_ndatAttempts);
+            _ndatPending  = false;
+            _ndatAttempts = 0;
+            return;
+        }
+    }
+
+    _sendNDAT();    // pending = true, scheduled = now, random jitter 0-500 ms
+
+    switch (result) {
+        case LHR_TX_CHANNEL_BUSY:
+            _ndatJitterMs += LHR_NDAT_BUSY_BACKOFF_MS;
+            break;
+        case LHR_TX_RADIO_ERROR:
+            _ndatJitterMs += LHR_NDAT_ERROR_BACKOFF_MS;
+            break;
+        case LHR_TX_DUTY_CYCLE:
+            _ndatJitterMs += _dutyCycleWindowRemainingMs();
+            break;
+        default:        // LHR_TX_RADIO_WORKING: jitter only
+            break;
+    }
+
+    LHR_DEBUG_PRINTLN("[NDAT] Retry in %lu ms (result=%d)", _ndatJitterMs, (int)result);
+}
+
 
 // ================================================================
 // ACK Handling
