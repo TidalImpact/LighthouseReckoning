@@ -357,7 +357,10 @@ lhr_err_t LighthouseReckoning::_updateNeighbor(uint32_t Id, uint8_t hops, float 
         _neighborCount++;
     }
 
-    _findBestNeighbor();
+    int best = _findBestNeighbor();
+    if (best < 0 && _neighborCount > 0) {
+        _resetNeighborTable();      // no valid parent left: also drop the stale entries
+    }
     _sendNdatIfNeeded();
     return LHR_OK;
 }
@@ -378,7 +381,10 @@ void LighthouseReckoning::_pruneStaleNeighbors() {
     }
 
     if (removed) {
-        _findBestNeighbor();
+        int best = _findBestNeighbor();
+        if (best < 0 && _neighborCount > 0) {
+            _resetNeighborTable();  // no valid parent left: also drop the stale entries
+        }
         _sendNdatIfNeeded();
     }
 }
@@ -404,6 +410,11 @@ void LighthouseReckoning::_resetNeighborTable() {
 // ================================================================
 
 int LighthouseReckoning::_findBestNeighbor() {
+
+    // Candidates must be strictly closer to home than we were until now.
+    // A neighbour whose hops rose to our level or above can no longer be a
+    // valid parent (it may be routing through us), so it is skipped here.
+    const uint8_t ref = _hopsToHome;
 
     if (_neighborCount == 0) {
         _bestNeighborId       = 0;
@@ -432,6 +443,10 @@ int LighthouseReckoning::_findBestNeighbor() {
 
         if (_neighbors[i].hops_to_home >= LHR_HOPS_NO_ROUTE) {
             continue;
+        }
+
+        if (ref != LHR_HOPS_NO_ROUTE && _neighbors[i].hops_to_home >= ref) {
+            continue;       // not strictly closer than we were: not a valid parent
         }
 
         if (bestIdx == -1) {
@@ -514,7 +529,7 @@ void LighthouseReckoning::_sendNdatIfNeeded() {
     if (_role != LHR_ROLE_NODE) return;                                             // Home nodes always have a fixed hopsToHome value of 0 and can´t change
     if (_hopsToHome == _lastAdvertisedHops) return;                                 // Only advertise when the route changed.
     if (LHR_MILLIS() - _lastTriggeredNdatMs < _minTriggeredUpdateGapMs) return;     // Limit triggered NDAT updates to avoid unnecessary airtime usage.
-    if (_neighborCount == 0) return;                                                // No neighbors means no useful route information to advertise.
+    if (_neighborCount == 0 && _hopsToHome != LHR_HOPS_NO_ROUTE) return;            // No neighbors means no useful route information to advertise (except the one-time 255 when the route is lost).
     if (_waitingForDataRes) return;                                                 // Do not interfere with an active DATA retry cycle.
 
     _sendNDAT();
