@@ -387,7 +387,7 @@ lhr_update_result_t LighthouseReckoning::update() {
         return LHR_UPDATE_TX_NDAT;
     }
 
-    if (LHR_MILLIS() - _lastBeaconMs >= _beaconIntervalMs) {
+    if (!_beaconDue && (LHR_MILLIS() - _lastBeaconMs) >= _beaconIntervalMs) {
         LHR_DEBUG_PRINTLN("[UPDATE] Beacon due");
         _beaconDue = true;
         // Deliberately not returning here: the beacon can still be sent
