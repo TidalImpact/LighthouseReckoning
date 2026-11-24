@@ -365,6 +365,16 @@ lhr_err_t LighthouseReckoning::_updateNeighbor(uint32_t Id, uint8_t hops, float 
     return LHR_OK;
 }
 
+bool LighthouseReckoning::_removeNeighbor(uint32_t Id) {
+    int index = _findNeighbor(Id);
+    if (index < 0) {
+        return false;
+    }
+    _neighbors[index] = _neighbors[_neighborCount - 1];     // swap-remove, same as in _pruneStaleNeighbors()
+    _neighborCount--;
+    return true;
+}
+
 void LighthouseReckoning::_pruneStaleNeighbors() {
     unsigned long now = LHR_MILLIS();
     unsigned long timeout = (unsigned long)_beaconIntervalMs * LHR_NEIGHBOR_TIMEOUT_BEACONS;
@@ -530,7 +540,7 @@ void LighthouseReckoning::_sendNdatIfNeeded() {
     if (_hopsToHome == _lastAdvertisedHops) return;                                 // Only advertise when the route changed.
     if (LHR_MILLIS() - _lastTriggeredNdatMs < _minTriggeredUpdateGapMs) return;     // Limit triggered NDAT updates to avoid unnecessary airtime usage.
     if (_neighborCount == 0 && _hopsToHome != LHR_HOPS_NO_ROUTE) return;            // No neighbors means no useful route information to advertise (except the one-time 255 when the route is lost).
-    if (_waitingForDataRes) return;                                                 // Do not interfere with an active DATA retry cycle.
+    if (_waitingForDataRes && _hopsToHome != LHR_HOPS_NO_ROUTE) return;             // Do not interfere with an active DATA retry cycle (except for the route-lost advertisement).
 
     _sendNDAT();
 }

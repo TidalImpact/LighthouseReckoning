@@ -341,7 +341,7 @@ lhr_update_result_t LighthouseReckoning::update() {
         if (_txInProgress) return LHR_UPDATE_TX_RESEND;
     }
 
-    if (_ndatPending && !_waitingForDataRes && (LHR_MILLIS() - _ndatScheduledMs) >= _ndatJitterMs) {
+    if (_ndatPending && (!_waitingForDataRes || _hopsToHome == LHR_HOPS_NO_ROUTE) && (LHR_MILLIS() - _ndatScheduledMs) >= _ndatJitterMs) {
         LHR_DEBUG_PRINTLN("[UPDATE] Sending pending NDAT");
         if (_hopsToHome == LHR_HOPS_NO_ROUTE && _lastAdvertisedHops == LHR_HOPS_NO_ROUTE) {
             _ndatPending    = false;

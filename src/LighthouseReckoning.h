@@ -788,8 +788,13 @@ private:
      * Cycle (relative to _dataResStartTime, reset to 0 at cycle start):
      *   t=0                        : initial forward transmit, _localRetryCount++
      *   t=_dataResendDelayMs       : first resend attempt (if still unconfirmed)
-     *   t=_dataResendDelayMs*2     : escalate — reset neighbor table, send RFCN
-     *   t=(RFCN send)+_rfcnWaitMs  : RFCN wait elapsed, cycle resets to t=0
+     *   t=_dataResendDelayMs*2     : send RFCN (liveness probe + route discovery)
+     *   t=(RFCN send)+_rfcnWaitMs  : RFCN wait elapsed. If the next hop has not been
+     *                                heard since the cycle started: switch to the
+     *                                alternative next hop if there is one; otherwise
+     *                                keep trying the same one until the last cycle,
+     *                                where the route is declared lost (255 is
+     *                                advertised). The cycle then resets to t=0
      *                                (next update() call restarts the cycle)
      *
      * Ends when either _handleDATARES() calls _resetDataResState() (success)
@@ -838,6 +843,7 @@ private:
     int       _findNeighbor       (uint32_t Id);
     bool      _isAdmissibleNeighbor(uint8_t hops) const;
     lhr_err_t _updateNeighbor     (uint32_t Id, uint8_t hops, float rssi);
+    bool      _removeNeighbor     (uint32_t Id);
     int       _findBestNeighbor   ();
     void      _resetNeighborTable ();
     void      _pruneStaleNeighbors();
