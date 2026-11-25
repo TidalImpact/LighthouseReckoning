@@ -301,7 +301,12 @@ int LighthouseReckoning::_findNeighbor(uint32_t Id) {
 
 bool LighthouseReckoning::_isAdmissibleNeighbor(uint8_t hops) const {
     if ((int)hops + 1 >= LHR_HOPS_NO_ROUTE) return false;   // would make us 255 = "no route"
-    if (_hopsToHome == LHR_HOPS_NO_ROUTE)   return true;    // no route yet: take any valid neighbour
+    if (_hopsToHome == LHR_HOPS_NO_ROUTE) {
+        // We still owe our neighbours the 255 for the route we just lost. Until it is sent,
+        // only take a neighbour that is strictly closer than our OLD hops (a parent, never a child).
+        if (_ndatPending && _lastAdvertisedHops != LHR_HOPS_NO_ROUTE) return hops < _lastAdvertisedHops;
+        return true;                                        // no route yet: take any valid neighbour
+    }
     return hops < _hopsToHome;                              // otherwise only strictly closer than us
 }
 
