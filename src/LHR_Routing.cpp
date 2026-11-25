@@ -543,7 +543,14 @@ void LighthouseReckoning::printNeighborTable() {
 void LighthouseReckoning::_sendNdatIfNeeded() {
     if (_role != LHR_ROLE_NODE) return;                                             // Home nodes always have a fixed hopsToHome value of 0 and can´t change
     if (_hopsToHome == _lastAdvertisedHops) return;                                 // Only advertise when the route changed.
-    if (LHR_MILLIS() - _lastTriggeredNdatMs < _minTriggeredUpdateGapMs) return;     // Limit triggered NDAT updates to avoid unnecessary airtime usage.
+    if (LHR_MILLIS() - _lastTriggeredNdatMs < _minTriggeredUpdateGapMs) {           // Limit triggered NDAT updates to avoid unnecessary airtime usage.
+        // ...but never swallow the 255 for a lost route: nobody calls us again, so schedule it for after the gap.
+        if (_hopsToHome == LHR_HOPS_NO_ROUTE && !_ndatPending) {
+            _sendNDAT();
+            _ndatJitterMs += _minTriggeredUpdateGapMs - (LHR_MILLIS() - _lastTriggeredNdatMs);
+        }
+        return;
+    }
     if (_neighborCount == 0 && _hopsToHome != LHR_HOPS_NO_ROUTE) return;            // No neighbors means no useful route information to advertise (except the one-time 255 when the route is lost).
     if (_waitingForDataRes && _hopsToHome != LHR_HOPS_NO_ROUTE) return;             // Do not interfere with an active DATA retry cycle (except for the route-lost advertisement).
 
