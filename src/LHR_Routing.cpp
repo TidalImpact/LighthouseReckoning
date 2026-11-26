@@ -521,7 +521,7 @@ void LighthouseReckoning::printNeighborTable() {
     LockGuard guard(_lock);
     // Debug-only utility for manual inspection during development.
     // Compiled out entirely unless LHR_DEBUG is defined — no runtime cost in release builds.
-    int best = _findBestNeighbor();
+    int best = _findNeighbor(_bestNeighborId);
 
     LHR_DEBUG_PRINTLN("---- Neighbor Table ----");
     for (int i = 0; i < _neighborCount; i++) {
