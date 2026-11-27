@@ -638,6 +638,7 @@ private:
     volatile bool  _dataResend       = false;
     volatile bool  _requestedRFCN    = false;
     volatile bool  _dataResCycleActive = false;
+    bool           _cycleProbeSent     = false;  // the RFCN of the current retry cycle went out; only then the next hop's silence counts
     uint8_t _localRetryCount    = 0;
     uint8_t _maxLocalRetries    = LHR_DEFAULT_MAX_LOCAL_RETRIES;  // Maximum number of DATA_RES retry cycles before dropping a packet. One cycle takes roughly 15s
 
@@ -794,7 +795,9 @@ private:
      *                                alternative next hop if there is one; otherwise
      *                                keep trying the same one until the last cycle,
      *                                where the route is declared lost (255 is
-     *                                advertised). The cycle then resets to t=0
+     *                                advertised). No verdict if the RFCN did not go
+     *                                out (duty cycle, channel busy, radio error) or
+     *                                there is no next hop. The cycle then resets to t=0
      *                                (next update() call restarts the cycle)
      *
      * Ends when either _handleDATARES() calls _resetDataResState() (success)
@@ -831,7 +834,7 @@ private:
 
     void _sendNDAT        ();
     void _rescheduleNdat  (lhr_tx_result_t result);
-    void _sendRFCN        ();
+    bool _sendRFCN        ();
     void _sendBeacon      ();
     void _sendNdatIfNeeded();
     

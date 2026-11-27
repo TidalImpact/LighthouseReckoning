@@ -108,21 +108,21 @@ void LighthouseReckoning::_sendBeacon() {
     }
 }
 
-void LighthouseReckoning::_sendRFCN() {
+// Returns true if the RFCN went out (transmission started), false otherwise.
+bool LighthouseReckoning::_sendRFCN() {
 #if LHR_ENCRYPTION_SUPPORTED
     if (_encryptionEnabled) {
         uint8_t buf[LHR_RFCN_ENC_LEN];
         lhr_err_t err = _buildEncryptedRFCN(buf);
         if (err != LHR_OK) {
             LHR_DEBUG_PRINTLN("[RFCN] Encrypted build failed, err=%d", err);
-            return;
+            return false;
         }
-        _transmit(buf, LHR_RFCN_ENC_LEN);
-        return;
+        return _transmit(buf, LHR_RFCN_ENC_LEN) == LHR_TX_OK;
     }
 #endif // LHR_ENCRYPTION_SUPPORTED
     uint8_t buf[LHR_RFCN_LEN] = { LHR_START_BYTE, LHR_PKT_RFCN };
-    _transmit(buf, LHR_RFCN_LEN);
+    return _transmit(buf, LHR_RFCN_LEN) == LHR_TX_OK;
     // RFCN is sent immediately (no jitter needed — it's a request, not an advertisement)
 }
 
@@ -331,6 +331,7 @@ lhr_update_result_t LighthouseReckoning::_confirmDataRes() {
         _rfcnSendTime = 0;
         _dataResend = false;
         _requestedRFCN = false;
+        _cycleProbeSent = false;
         _forwardDataPacket();
     }
 
@@ -340,7 +341,7 @@ lhr_update_result_t LighthouseReckoning::_confirmDataRes() {
     // than we were" rule for whoever answers first.
     if (!_requestedRFCN && (now - _dataResStartTime >= _dataResendDelayMs * 2)) {
         LHR_DEBUG_PRINTLN("[RETRY] Timeout, sending RFCN");
-        _sendRFCN();
+        _cycleProbeSent = _sendRFCN();
 
         _requestedRFCN = true;
         _rfcnSendTime = now;
@@ -363,7 +364,11 @@ lhr_update_result_t LighthouseReckoning::_confirmDataRes() {
             nextHopHeard = (sinceHeard < (now - _dataResStartTime));
         }
 
-        if (!nextHopHeard) {
+        if (!_cycleProbeSent || _bestNeighborId == LHR_FORBIDDEN_NODE_ID) {
+            // The neighbors never had a chance to answer, so their silence proves nothing.
+            LHR_DEBUG_PRINTLN("[RETRY] No verdict on the next hop (RFCN not sent or no next hop)");
+        }
+        else if (!nextHopHeard) {
             // _secondBestNeighborId only differs from the best one if there is a real
             // alternative, and those are always strictly closer to home than we are.
             bool hasAlternative = (_secondBestNeighborId != _bestNeighborId);
@@ -422,6 +427,7 @@ void LighthouseReckoning::_resetDataResState() {
     _requestedRFCN      = false;
     _waitingForDataRes  = false;
     _dataResCycleActive = false;
+    _cycleProbeSent     = false;
 
 #ifdef LHR_ENABLE_OWN_DATA_BUFFER
     if (_ownDataPending) {
