@@ -73,6 +73,9 @@
 #elif defined(ESP32)
     #include <freertos/FreeRTOS.h>
     #include <freertos/semphr.h>
+#elif defined(ARDUINO_ARCH_NRF52) && !defined(ARDUINO_ARCH_MBED)
+    #include <FreeRTOS.h>
+    #include <semphr.h>
 #endif
 
 #if LHR_ENCRYPTION_SUPPORTED
@@ -1056,7 +1059,7 @@ private:
 
 
     // ------------------------------------------------------------------
-    // Internal — Dual Core Safety Helpers
+    // Internal — Task / Core Safety Helpers
     // ------------------------------------------------------------------
 
     class Lock {
@@ -1070,6 +1073,15 @@ private:
             recursive_mutex_t  _mtx;
 
     #elif defined(ESP32)
+        public:
+            Lock()        { _mtx = xSemaphoreCreateRecursiveMutex(); }
+            ~Lock()       { vSemaphoreDelete(_mtx); }
+            void lock()   { xSemaphoreTakeRecursive(_mtx, portMAX_DELAY); }
+            void unlock() { xSemaphoreGiveRecursive(_mtx); }
+        private:
+            SemaphoreHandle_t _mtx;
+
+    #elif defined(ARDUINO_ARCH_NRF52) && !defined(ARDUINO_ARCH_MBED)
         public:
             Lock()        { _mtx = xSemaphoreCreateRecursiveMutex(); }
             ~Lock()       { vSemaphoreDelete(_mtx); }
