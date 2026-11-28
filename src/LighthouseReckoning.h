@@ -835,11 +835,13 @@ private:
     // Internal — Beacon / Route Advertisement
     // ------------------------------------------------------------------
 
-    void _sendNDAT        ();
-    void _rescheduleNdat  (lhr_tx_result_t result);
-    bool _sendRFCN        ();
-    void _sendBeacon      ();
-    void _sendNdatIfNeeded();
+    void                _sendNDAT        ();
+    void                _rescheduleNdat  (lhr_tx_result_t result);
+    void                _ndatDone        (bool sent);
+    lhr_update_result_t _sendPendingNdat ();
+    bool                _sendRFCN        ();
+    void                _sendBeacon      ();
+    void                _sendNdatIfNeeded();
     
 
     // ------------------------------------------------------------------
