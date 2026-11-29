@@ -448,20 +448,7 @@ lhr_err_t LighthouseReckoning::_verifyAndDecryptDataPacket(uint8_t* buf, size_t 
     memcpy(&nonce[5], &buf[LHR_DATA_ENC_OFFSET_WIRECOUNTER], 3);
 
     uint8_t plaintext[LHR_DATA_ENC_HEADER_FIELDS_LEN + LHR_MAX_PAYLOAD_ENC];
-    lhr_err_t err = LHR_ERR_AUTH_FAIL;
-
-    // nonce[4] (the counter's upper byte) is not transmitted on the wire to save
-    // bandwidth; it is brute-forced below since it changes rarely (only on
-    // wire-counter rollover), while nonce[5..7] carry the transmitted lower
-    // 3 bytes of the counter.
-    for (uint8_t upperByte = 0; upperByte < LHR_NONCE_UPPER_BYTE_MAX_ATTEMPTS; upperByte++) {
-        nonce[4] = upperByte;
-
-        err = _ccmDecrypt(nonce, aad, sizeof(aad), &temp[0], cipherLen, &buf[LHR_DATA_ENC_OFFSET_MIC], plaintext);
-        if (err == LHR_OK) {
-            break;
-        }
-    }
+    lhr_err_t err = _ccmDecryptTryUpperByte(nonce, aad, sizeof(aad), &temp[0], cipherLen, &buf[LHR_DATA_ENC_OFFSET_MIC], plaintext);
 
     if (err != LHR_OK) {
         return err;
@@ -503,24 +490,13 @@ lhr_err_t LighthouseReckoning::_verifyAndDecryptNDAT(uint8_t* buf, size_t len, u
     memcpy(&nonce[5], &buf[LHR_NDAT_ENC_OFFSET_WIRECOUNTER], 3);
 
     uint8_t hopsPlain;
-    lhr_err_t lastErr = LHR_ERR_AUTH_FAIL;
-
-    // nonce[4] (the counter's upper byte) is not transmitted on the wire to save
-    // bandwidth; it is brute-forced below since it changes rarely (only on
-    // wire-counter rollover), while nonce[5..7] carry the transmitted lower
-    // 3 bytes of the counter.
-    for (uint8_t upperByte = 0; upperByte < LHR_NONCE_UPPER_BYTE_MAX_ATTEMPTS; upperByte++) {
-        nonce[4] = upperByte;
-
-        lastErr = _ccmDecrypt(nonce, aad, sizeof(aad),
-                               &buf[LHR_NDAT_ENC_OFFSET_HOPS], 1,
-                               &buf[LHR_NDAT_ENC_OFFSET_MIC], &hopsPlain);
-        if (lastErr == LHR_OK) {
-            *outSenderId = ((uint32_t)aad[2] << 24) | ((uint32_t)aad[3] << 16) |
-                           ((uint32_t)aad[4] <<  8) |  (uint32_t)aad[5];
-            *outHops = hopsPlain;
-            return LHR_OK;
-        }
+    lhr_err_t lastErr = _ccmDecryptTryUpperByte(nonce, aad, sizeof(aad),
+                                                &buf[LHR_NDAT_ENC_OFFSET_HOPS], 1,
+                                                &buf[LHR_NDAT_ENC_OFFSET_MIC], &hopsPlain);
+    if (lastErr == LHR_OK) {
+        *outSenderId = ((uint32_t)aad[2] << 24) | ((uint32_t)aad[3] << 16) |
+                       ((uint32_t)aad[4] <<  8) |  (uint32_t)aad[5];
+        *outHops = hopsPlain;
     }
 
     return lastErr;
@@ -540,25 +516,10 @@ lhr_err_t LighthouseReckoning::_verifyRFCN(uint8_t* buf, size_t len) {
     memcpy(&nonce[0], &buf[LHR_RFCN_ENC_OFFSET_SENDER], 4);
     memcpy(&nonce[5], &buf[LHR_RFCN_ENC_OFFSET_WIRECOUNTER], 3);
 
-    lhr_err_t lastErr = LHR_ERR_AUTH_FAIL;
-
-    // nonce[4] (the counter's upper byte) is not transmitted on the wire to save
-    // bandwidth; it is brute-forced below since it changes rarely (only on
-    // wire-counter rollover), while nonce[5..7] carry the transmitted lower
-    // 3 bytes of the counter.
-    for (uint8_t upperByte = 0; upperByte < LHR_NONCE_UPPER_BYTE_MAX_ATTEMPTS; upperByte++) {
-        nonce[4] = upperByte;
-
-        // RFCN has no encrypted payload, only AAD authenticated against the MIC.
-        lastErr = _ccmDecrypt(nonce, aad, sizeof(aad),
-                               nullptr, 0,
-                               &buf[LHR_RFCN_ENC_OFFSET_MIC], nullptr);
-        if (lastErr == LHR_OK) {
-            return LHR_OK;
-        }
-    }
-
-    return lastErr;
+    // RFCN has no encrypted payload, only AAD authenticated against the MIC.
+    return _ccmDecryptTryUpperByte(nonce, aad, sizeof(aad),
+                                   nullptr, 0,
+                                   &buf[LHR_RFCN_ENC_OFFSET_MIC], nullptr);
 }
 
 lhr_err_t LighthouseReckoning::_verifyAndDecryptDATARES(uint8_t* buf, size_t len, uint8_t* outSeqNum) {
@@ -577,22 +538,11 @@ lhr_err_t LighthouseReckoning::_verifyAndDecryptDATARES(uint8_t* buf, size_t len
     memcpy(&nonce[5], &buf[LHR_DATARES_ENC_OFFSET_WIRECOUNTER], 3);
 
     uint8_t seqNumPlain;
-    lhr_err_t lastErr = LHR_ERR_AUTH_FAIL;
-
-    // nonce[4] (the counter's upper byte) is not transmitted on the wire to save
-    // bandwidth; it is brute-forced below since it changes rarely (only on
-    // wire-counter rollover), while nonce[5..7] carry the transmitted lower
-    // 3 bytes of the counter.
-    for (uint8_t upperByte = 0; upperByte < LHR_NONCE_UPPER_BYTE_MAX_ATTEMPTS; upperByte++) {
-        nonce[4] = upperByte;
-
-        lastErr = _ccmDecrypt(nonce, aad, sizeof(aad),
-                               &buf[LHR_DATARES_ENC_OFFSET_SEQ_NUM], 1,
-                               &buf[LHR_DATARES_ENC_OFFSET_MIC], &seqNumPlain);
-        if (lastErr == LHR_OK) {
-            *outSeqNum     = seqNumPlain;
-            return LHR_OK;
-        }
+    lhr_err_t lastErr = _ccmDecryptTryUpperByte(nonce, aad, sizeof(aad),
+                                                &buf[LHR_DATARES_ENC_OFFSET_SEQ_NUM], 1,
+                                                &buf[LHR_DATARES_ENC_OFFSET_MIC], &seqNumPlain);
+    if (lastErr == LHR_OK) {
+        *outSeqNum = seqNumPlain;
     }
 
     return lastErr;

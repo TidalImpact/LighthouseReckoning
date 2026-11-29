@@ -163,4 +163,27 @@ lhr_err_t LighthouseReckoning::_ccmDecrypt(const uint8_t* nonce,
     return (ret == 0) ? LHR_OK : LHR_ERR_DECRYPT_FAIL;
 }
 
+// The upper nonce byte (nonce[4]) is not transmitted on the wire to save
+// bandwidth. It changes rarely (only on wire-counter rollover), so it is
+// brute-forced here while nonce[5..7] carry the transmitted lower 3 bytes.
+// Writes the successful guess into nonce[4]. Returns the last error if none fits.
+lhr_err_t LighthouseReckoning::_ccmDecryptTryUpperByte(uint8_t* nonce,
+                                                        const uint8_t* aad, size_t aadLen,
+                                                        const uint8_t* ciphertext, size_t len,
+                                                        const uint8_t* tag,
+                                                        uint8_t* outPlaintext) {
+    lhr_err_t err = LHR_ERR_AUTH_FAIL;
+
+    for (uint8_t upperByte = 0; upperByte < LHR_NONCE_UPPER_BYTE_MAX_ATTEMPTS; upperByte++) {
+        nonce[4] = upperByte;
+
+        err = _ccmDecrypt(nonce, aad, aadLen, ciphertext, len, tag, outPlaintext);
+        if (err == LHR_OK) {
+            break;
+        }
+    }
+
+    return err;
+}
+
 #endif // LHR_ENCRYPTION_SUPPORTED

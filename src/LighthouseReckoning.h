@@ -969,7 +969,19 @@ private:
                             const uint8_t* ciphertext, size_t len,
                             const uint8_t* tag,
                             uint8_t* outPlaintext);
-                            
+
+        /**
+         * @brief Like _ccmDecrypt(), but brute-forces the upper nonce byte nonce[4]
+         *        (not transmitted on the wire). nonce[4] is overwritten.
+         *
+         * @return LHR_OK on the first valid MIC, otherwise the last error.
+         */
+        lhr_err_t _ccmDecryptTryUpperByte(uint8_t* nonce,
+                            const uint8_t* aad, size_t aadLen,
+                            const uint8_t* ciphertext, size_t len,
+                            const uint8_t* tag,
+                            uint8_t* outPlaintext);
+
         /**
          * @brief Builds the full CCM nonce for the next outgoing message.
          *
