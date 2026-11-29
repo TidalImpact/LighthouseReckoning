@@ -807,6 +807,8 @@ private:
      * or _localRetryCount reaches _maxLocalRetries (packet dropped).
      */
     lhr_update_result_t  _confirmDataRes   ();
+    void                 _judgeNextHop     (unsigned long now);
+    void                 _endRetryCycle    ();
     void                 _resetDataResState();
 
 

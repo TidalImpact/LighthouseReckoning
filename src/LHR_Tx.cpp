@@ -353,6 +353,50 @@ void LighthouseReckoning::_forwardDataPacket() {
 // Retry / confirmation state machine
 // ================================================================
 
+// Verdict on the next hop once the RFCN wait has elapsed.
+void LighthouseReckoning::_judgeNextHop(unsigned long now) {
+    // Was the next hop heard (any NDAT, e.g. the answer to our RFCN) since this
+    // cycle started?
+    int nextHopIdx = _findNeighbor(_bestNeighborId);
+    bool nextHopHeard = false;
+    if (nextHopIdx >= 0) {
+        unsigned long sinceHeard = now - _neighbors[nextHopIdx].last_seen_ms;
+        if ((long)sinceHeard < 0) {
+            sinceHeard = 0;         // refreshed a moment after 'now' was taken
+        }
+        nextHopHeard = (sinceHeard < (now - _dataResStartTime));
+    }
+
+    if (!_cycleProbeSent || _bestNeighborId == LHR_FORBIDDEN_NODE_ID) {
+        // The neighbors never had a chance to answer, so their silence proves nothing.
+        LHR_DEBUG_PRINTLN("[RETRY] No verdict on the next hop (RFCN not sent or no next hop)");
+        return;
+    }
+    if (nextHopHeard) {
+        return;
+    }
+
+    bool hasAlternative = (_secondBestNeighborId != _bestNeighborId);
+    bool lastCycle      = (_localRetryCount >= _maxLocalRetries);
+
+    if (hasAlternative) {
+        LHR_DEBUG_PRINTLN("[RETRY] Next hop 0x%08X silent, switching to 0x%08X", _bestNeighborId, _secondBestNeighborId);
+        _removeNeighbor(_bestNeighborId);
+        int best = _findBestNeighbor();
+        if (best < 0) {
+            _resetNeighborTable();
+        }
+        _sendNdatIfNeeded();
+    }
+    else if (lastCycle) {
+        LHR_DEBUG_PRINTLN("[RETRY] Next hop 0x%08X silent in the last cycle, route lost", _bestNeighborId);
+        _resetNeighborTable();              // hops -> 255
+        _sendNdatIfNeeded();                // advertises 255 once
+    }
+    // else: no alternative yet, try the same next hop again in the next cycle
+}
+
+
 // Retry cycle:
 // 1. Initial DATA transmission starts the ACK timer.
 // 2. After _dataResendDelayMs without DATA_RES, resend the packet.
@@ -399,55 +443,11 @@ lhr_update_result_t LighthouseReckoning::_confirmDataRes() {
     // --- Non-blocking RFCN Wait & Resend ---
     if (_requestedRFCN && (now - _rfcnSendTime >= _rfcnWaitDelayMs)) {
         LHR_DEBUG_PRINTLN("[RETRY] RFCN wait elapsed, checking next hop");
-
-        // Was the next hop heard (any NDAT, e.g. the answer to our RFCN) since this
-        // cycle started?
-        int nextHopIdx = _findNeighbor(_bestNeighborId);
-        bool nextHopHeard = false;
-        if (nextHopIdx >= 0) {
-            unsigned long sinceHeard = now - _neighbors[nextHopIdx].last_seen_ms;
-            if ((long)sinceHeard < 0) {
-                sinceHeard = 0;         // refreshed a moment after 'now' was taken
-            }
-            nextHopHeard = (sinceHeard < (now - _dataResStartTime));
-        }
-
-        if (!_cycleProbeSent || _bestNeighborId == LHR_FORBIDDEN_NODE_ID) {
-            // The neighbors never had a chance to answer, so their silence proves nothing.
-            LHR_DEBUG_PRINTLN("[RETRY] No verdict on the next hop (RFCN not sent or no next hop)");
-        }
-        else if (!nextHopHeard) {
-            // _secondBestNeighborId only differs from the best one if there is a real
-            // alternative, and those are always strictly closer to home than we are.
-            bool hasAlternative = (_secondBestNeighborId != _bestNeighborId);
-            bool lastCycle      = (_localRetryCount >= _maxLocalRetries);
-
-            if (hasAlternative) {
-                LHR_DEBUG_PRINTLN("[RETRY] Next hop 0x%08X silent, switching to 0x%08X", _bestNeighborId, _secondBestNeighborId);
-                _removeNeighbor(_bestNeighborId);
-                int best = _findBestNeighbor();
-                if (best < 0) {
-                    _resetNeighborTable();
-                }
-                _sendNdatIfNeeded();
-            }
-            else if (lastCycle) {
-                LHR_DEBUG_PRINTLN("[RETRY] Next hop 0x%08X silent in the last cycle, route lost", _bestNeighborId);
-                _resetNeighborTable();              // hops -> 255
-                _sendNdatIfNeeded();                // advertises 255 once
-            }
-            // else: no alternative yet, try the same next hop again in the next cycle
-        }
+        _judgeNextHop(now);
 
         // _forwardDataPacket() is intentionally not called here — resetting
         // state below restarts the send/wait cycle on the next update()
-
-        // Reset for next cycle
-        _dataResCycleActive = false;
-        _dataResStartTime = 0;
-        _rfcnSendTime = 0;
-        _dataResend = false;
-        _requestedRFCN = false;
+        _endRetryCycle();
         return LHR_UPDATE_IDLE;
     }
 
@@ -465,16 +465,21 @@ lhr_update_result_t LighthouseReckoning::_confirmDataRes() {
 // State Management
 // ================================================================
 
+// Ends the current send/wait cycle. Does not touch the retry counter or _waitingForDataRes.
+void LighthouseReckoning::_endRetryCycle() {
+    _dataResCycleActive = false;
+    _dataResStartTime   = 0;
+    _rfcnSendTime       = 0;
+    _dataResend         = false;
+    _requestedRFCN      = false;
+}
+
 // Clears DATA_RES retry state.
 // Called after successful ACK reception or after giving up retries.
 void LighthouseReckoning::_resetDataResState() {
-    _dataResStartTime   = 0;
-    _rfcnSendTime       = 0;
+    _endRetryCycle();
     _localRetryCount    = 0;
-    _dataResend         = false;
-    _requestedRFCN      = false;
     _waitingForDataRes  = false;
-    _dataResCycleActive = false;
     _cycleProbeSent     = false;
 
 #ifdef LHR_ENABLE_OWN_DATA_BUFFER
