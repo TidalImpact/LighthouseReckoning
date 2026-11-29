@@ -503,7 +503,6 @@ int LighthouseReckoning::_findBestNeighbor() {
     return bestIdx;
 }
 
-
 // Re-selects the route after the neighbor table changed and advertises it if needed.
 void LighthouseReckoning::_recomputeRoute() {
     int best = _findBestNeighbor();
@@ -554,7 +553,6 @@ void LighthouseReckoning::_sendNdatIfNeeded() {
         }
         return;
     }
-    if (_neighborCount == 0 && _hopsToHome != LHR_HOPS_NO_ROUTE) return;            // No neighbors means no useful route information to advertise (except the one-time 255 when the route is lost).
     if (_waitingForDataRes && _hopsToHome != LHR_HOPS_NO_ROUTE) return;             // Do not interfere with an active DATA retry cycle (except for the route-lost advertisement).
 
     _sendNDAT();

@@ -198,7 +198,7 @@ unsigned long LighthouseReckoning::getNextUpdateInMs() const {
         return dueIn(_dataResStartTime + _dataResendDelayMs);
     }
 
-    if (_beaconDue  && !_waitingForDataRes) {
+    if (_beaconDue) {
         return 0;
     }
 
@@ -364,9 +364,8 @@ lhr_update_result_t LighthouseReckoning::update() {
         return LHR_UPDATE_TX_BEACON_SEND;
     }
 
-    if (!_packetReceived && !_waitingForDataRes && !_beaconDue) {
+    if (!_packetReceived && !_waitingForDataRes) {
         _working = false;
-        return LHR_UPDATE_IDLE;
     }
 
     return LHR_UPDATE_IDLE;
