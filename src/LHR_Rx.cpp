@@ -264,6 +264,7 @@ void LighthouseReckoning::_handleDATA(uint8_t* buf, size_t len, float rssi, floa
         }
         memcpy(_forwardBuf, buf, len);
         _forwardLen        = len;
+        _pendingAckSeqNum  = buf[LHR_DATA_OFFSET_SEQ_NUM];     // Expect the DATA_RES for this packet from now on, not for the previous one.
         if (_routingDataEnabled) {
             _appendHopMetadata(rssi, snr);    // Test/debug instrumentation only — see comment on _appendHopMetadata()
         }
