@@ -362,11 +362,7 @@ lhr_err_t LighthouseReckoning::_updateNeighbor(uint32_t Id, uint8_t hops, float 
         _neighborCount++;
     }
 
-    int best = _findBestNeighbor();
-    if (best < 0 && _neighborCount > 0) {
-        _resetNeighborTable();      // no valid parent left: also drop the stale entries
-    }
-    _sendNdatIfNeeded();
+    _recomputeRoute();
     return LHR_OK;
 }
 
@@ -396,11 +392,7 @@ void LighthouseReckoning::_pruneStaleNeighbors() {
     }
 
     if (removed) {
-        int best = _findBestNeighbor();
-        if (best < 0 && _neighborCount > 0) {
-            _resetNeighborTable();  // no valid parent left: also drop the stale entries
-        }
-        _sendNdatIfNeeded();
+        _recomputeRoute();
     }
 }
 
@@ -509,6 +501,16 @@ int LighthouseReckoning::_findBestNeighbor() {
 
 
     return bestIdx;
+}
+
+
+// Re-selects the route after the neighbor table changed and advertises it if needed.
+void LighthouseReckoning::_recomputeRoute() {
+    int best = _findBestNeighbor();
+    if (best < 0 && _neighborCount > 0) {
+        _resetNeighborTable();      // no valid parent left: also drop the stale entries
+    }
+    _sendNdatIfNeeded();
 }
 
 

@@ -382,11 +382,7 @@ void LighthouseReckoning::_judgeNextHop(unsigned long now) {
     if (hasAlternative) {
         LHR_DEBUG_PRINTLN("[RETRY] Next hop 0x%08X silent, switching to 0x%08X", _bestNeighborId, _secondBestNeighborId);
         _removeNeighbor(_bestNeighborId);
-        int best = _findBestNeighbor();
-        if (best < 0) {
-            _resetNeighborTable();
-        }
-        _sendNdatIfNeeded();
+        _recomputeRoute();
     }
     else if (lastCycle) {
         LHR_DEBUG_PRINTLN("[RETRY] Next hop 0x%08X silent in the last cycle, route lost", _bestNeighborId);

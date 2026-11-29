@@ -858,6 +858,7 @@ private:
     lhr_err_t _updateNeighbor     (uint32_t Id, uint8_t hops, float rssi);
     bool      _removeNeighbor     (uint32_t Id);
     int       _findBestNeighbor   ();
+    void      _recomputeRoute     ();
     void      _resetNeighborTable ();
     void      _pruneStaleNeighbors();
 
