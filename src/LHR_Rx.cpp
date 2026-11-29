@@ -402,6 +402,9 @@ bool LighthouseReckoning::_handleDATARES(uint8_t* buf, size_t len) {
 #endif
 
     _resetDataResState();
+#ifdef LHR_ENABLE_OWN_DATA_BUFFER
+    _startNextOwnData();
+#endif
     return true;
 }
 

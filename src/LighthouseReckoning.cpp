@@ -40,6 +40,16 @@ void LighthouseReckoning::_reset() {
     _txInProgress           = false;
     _txDone                 = false;
     _minimumAcceptedHops    = 0;
+    _ndatAttempts           = 0;
+    _lastTriggeredNdatMs    = 0;
+    _pendingAckSeqNum       = 0;
+    _seenIndex              = 0;
+    for (auto& e : _seenPackets) {
+        e = {};
+    }
+#ifdef LHR_ENABLE_OWN_DATA_BUFFER
+    _ownDataPending         = false;
+#endif
 }
 
 
@@ -271,18 +281,8 @@ lhr_err_t LighthouseReckoning::sendData(uint8_t* payload, size_t len, uint8_t tt
     }
     
     
-    uint8_t buf[LORA_PHY_MAX_PACKET_SIZE];
-    size_t totalLen = LHR_DATA_HEADER_LEN + len;   // Always use Plain layout, regardless of encryption
-    _buildDataHeader(buf, ttl);
-    memcpy(&buf[LHR_DATA_OFFSET_PAYLOAD], payload, len);
-
-    _storeForwardPacket(buf, totalLen);
-    _lastPacketSenderId = LHR_FORBIDDEN_NODE_ID;            // Set to the forbidden Id (never a real neighbor) so that
-                                                            // _forwardDataPacket()'s loop-avoidance check (_lastPacketSenderId ==
-                                                            // _bestNeighborId) never accidentally triggers for a packet we
-                                                            // originated ourselves — that check exists only to avoid sending a
-                                                            // *forwarded* packet back to the neighbor that just sent it to us.
-    _waitingForDataRes = true;   
+    _queueOwnPacket(payload, len, ttl);
+    _waitingForDataRes = true;
     return LHR_OK;                                          // NOTE: LHR_OK here means "accepted into the send queue", not "sent".
                                                             // Actual transmission starts on the next update() call. This is
                                                             // documented in the sendData() header comment; kept as LHR_OK rather

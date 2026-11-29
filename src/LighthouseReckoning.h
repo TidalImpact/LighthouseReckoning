@@ -810,6 +810,9 @@ private:
     void                 _judgeNextHop     (unsigned long now);
     void                 _endRetryCycle    ();
     void                 _resetDataResState();
+#ifdef LHR_ENABLE_OWN_DATA_BUFFER
+    void                 _startNextOwnData ();
+#endif
 
 
     // ------------------------------------------------------------------
@@ -864,6 +867,7 @@ private:
     // ------------------------------------------------------------------
 
     void      _storeForwardPacket(uint8_t* buf, size_t len);
+    void      _queueOwnPacket    (const uint8_t* payload, size_t len, uint8_t ttl);
     void      _buildNDAT         (uint8_t* buf);
     /**
      * @brief Fills in the fixed DATA packet header fields (magic, type,

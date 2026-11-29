@@ -416,6 +416,9 @@ lhr_update_result_t LighthouseReckoning::_confirmDataRes() {
         if (_localRetryCount > _maxLocalRetries) {
             LHR_DEBUG_PRINTLN("[RETRY] Max local retries reached, dropping packet");
             _resetDataResState();
+#ifdef LHR_ENABLE_OWN_DATA_BUFFER
+            _startNextOwnData();
+#endif
             return LHR_UPDATE_TX_DATA_FAILED;
         }
         _dataResCycleActive = true;
@@ -475,31 +478,43 @@ void LighthouseReckoning::_endRetryCycle() {
 }
 
 // Clears DATA_RES retry state.
-// Called after successful ACK reception or after giving up retries.
+// Called after successful ACK reception, after giving up retries and from _reset().
+// Does not start the next own packet, see _startNextOwnData().
 void LighthouseReckoning::_resetDataResState() {
     _endRetryCycle();
     _localRetryCount    = 0;
     _waitingForDataRes  = false;
     _cycleProbeSent     = false;
+}
+
+// Builds an own DATA packet from the application payload, stores it in the forward
+// buffer and records that it originates here. The caller still has to set
+// _waitingForDataRes to start the send/wait cycle.
+void LighthouseReckoning::_queueOwnPacket(const uint8_t* payload, size_t len, uint8_t ttl) {
+    uint8_t buf[LHR_DATA_HEADER_LEN + LHR_MAX_PAYLOAD];
+    _buildDataHeader(buf, ttl);
+    memcpy(&buf[LHR_DATA_OFFSET_PAYLOAD], payload, len);
+
+    _storeForwardPacket(buf, LHR_DATA_HEADER_LEN + len);    // Always use Plain layout, regardless of encryption
+    _lastPacketSenderId = LHR_FORBIDDEN_NODE_ID;            // Set to the forbidden Id (never a real neighbor) so that
+                                                            // _forwardDataPacket()'s loop-avoidance check (_lastPacketSenderId ==
+                                                            // _bestNeighborId) never accidentally triggers for a packet we
+                                                            // originated ourselves — that check exists only to avoid sending a
+                                                            // *forwarded* packet back to the neighbor that just sent it to us.
+}
 
 #ifdef LHR_ENABLE_OWN_DATA_BUFFER
-    if (_ownDataPending) {
-        uint8_t buf[LHR_DATA_HEADER_LEN + LHR_MAX_PAYLOAD];
-        size_t totalLen = LHR_DATA_HEADER_LEN + _ownDataLen;   // Always use Plain layout, regardless of encryption
-        _buildDataHeader(buf, _ownDataTtl);
-        memcpy(&buf[LHR_DATA_OFFSET_PAYLOAD], _ownDataBuf, _ownDataLen);
-
-        _storeForwardPacket(buf, totalLen);
-        _lastPacketSenderId = LHR_FORBIDDEN_NODE_ID;            // Set to the forbidden Id (never a real neighbor) so that
-                                                                // _forwardDataPacket()'s loop-avoidance check (_lastPacketSenderId ==
-                                                                // _bestNeighborId) never accidentally triggers for a packet we
-                                                                // originated ourselves — that check exists only to avoid sending a
-                                                                // *forwarded* packet back to the neighbor that just sent it to us.
-        _ownDataPending = false;
-        _waitingForDataRes = true;
+// Moves the queued own packet (if any) into the forward buffer and starts its
+// send/wait cycle. Called after a confirmed or given-up packet.
+void LighthouseReckoning::_startNextOwnData() {
+    if (!_ownDataPending) {
+        return;
     }
-#endif
+    _queueOwnPacket(_ownDataBuf, _ownDataLen, _ownDataTtl);
+    _ownDataPending    = false;
+    _waitingForDataRes = true;
 }
+#endif
 
 
 // ================================================================
