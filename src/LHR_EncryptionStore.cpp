@@ -30,8 +30,15 @@ static const char* NVS_NAMESPACE = "lhr_sec";
 static const char* NVS_KEY       = "nonce";
 
 
+// Preferences::begin() fails when the namespace is already open, and
+// enableEncryption(true) can be called repeatedly. Open it only once.
+static bool prefsOpen = false;
+
 bool LighthouseReckoning::_storageInit() {
-    return prefs.begin(NVS_NAMESPACE, false);
+    if (!prefsOpen) {
+        prefsOpen = prefs.begin(NVS_NAMESPACE, false);
+    }
+    return prefsOpen;
 }
 
 
