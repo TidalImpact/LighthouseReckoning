@@ -604,7 +604,7 @@ private:
 
     volatile bool _packetReceived    = false;
     volatile bool _working           = false;
-    volatile bool _waitingForDataRes = false;
+    bool          _waitingForDataRes = false;
 
     volatile bool _txInProgress      = false;
     volatile bool _txDone            = false;
@@ -616,7 +616,7 @@ private:
     
     unsigned long _lastBeaconMs     = 0;
     unsigned long _beaconIntervalMs = LHR_DEFAULT_BEACON_INTERVAL_MS;
-    volatile bool _beaconDue        = true;
+    bool          _beaconDue        = true;
     unsigned long _minTriggeredUpdateGapMs = 1000;  // Minimum spacing between event-triggered NDAT advertisements.
                                                     // Prevents excessive airtime usage when routes change rapidly.
 
@@ -638,9 +638,9 @@ private:
 
     unsigned long  _dataResStartTime = 0;
     unsigned long  _rfcnSendTime     = 0;
-    volatile bool  _dataResend       = false;
-    volatile bool  _requestedRFCN    = false;
-    volatile bool  _dataResCycleActive = false;
+    bool           _dataResend       = false;
+    bool           _requestedRFCN    = false;
+    bool           _dataResCycleActive = false;
     bool           _cycleProbeSent     = false;  // the RFCN of the current retry cycle went out; only then the next hop's silence counts
     uint8_t _localRetryCount    = 0;
     uint8_t _maxLocalRetries    = LHR_DEFAULT_MAX_LOCAL_RETRIES;  // Maximum number of DATA_RES retry cycles before dropping a packet. One cycle takes roughly 15s
