@@ -498,7 +498,7 @@ public:
          *
          * @return true if encryption is active for outgoing/incoming packets.
          */ 
-        bool        isEncryptionEnabled() {return _encryptionEnabled;}
+        bool        isEncryptionEnabled() const {return _encryptionEnabled;}
 
     #endif // LHR_ENCRYPTION_SUPPORTED
 

@@ -244,12 +244,12 @@ lhr_err_t LighthouseReckoning::sendData(uint8_t* payload, size_t len) {
 
 lhr_err_t LighthouseReckoning::sendData(uint8_t* payload, size_t len, uint8_t ttl) {
     LockGuard guard(_lock);
+    if (_role == LHR_ROLE_NONE)                     return LHR_ERR_NOT_CONFIGURED;      // Neither home nor node configured yet
     if (_radio == nullptr)                          return LHR_ERR_RADIO_NOT_INIT;
     if (payload == nullptr)                         return LHR_ERR_ARGS;
     if (len == 0)                                   return LHR_ERR_ARGS;
     if (ttl == 0)                                   return LHR_ERR_ZERO_TTL;
     if (_role == LHR_ROLE_HOME)                     return LHR_ERR_WRONG_ROLE;          // Home node does not send data
-    if (_role == LHR_ROLE_NONE)                     return LHR_ERR_NOT_CONFIGURED;      // The Node has not been configured as either a home or relay node
     size_t headerLenForLimits = LHR_DATA_HEADER_LEN;
 #if LHR_ENCRYPTION_SUPPORTED
     if (_encryptionEnabled) {
