@@ -597,6 +597,9 @@ private:
     unsigned long _dataResendDelayMs = LHR_DEFAULT_RESEND_DELAY_MS;
     unsigned long _rfcnWaitDelayMs   = LHR_DEFAULT_RFCN_WAIT_MS;
 
+    // Time after the start of a retry cycle at which the RFCN goes out.
+    unsigned long _rfcnDelayMs() const { return _dataResendDelayMs * 2; }
+
 
     // ------------------------------------------------------------------
     // Runtime State Flags
@@ -617,7 +620,7 @@ private:
     unsigned long _lastBeaconMs     = 0;
     unsigned long _beaconIntervalMs = LHR_DEFAULT_BEACON_INTERVAL_MS;
     bool          _beaconDue        = true;
-    unsigned long _minTriggeredUpdateGapMs = 1000;  // Minimum spacing between event-triggered NDAT advertisements.
+    unsigned long _minTriggeredUpdateGapMs = LHR_DEFAULT_MIN_TRIGGERED_NDAT_GAP_MS;  // Minimum spacing between event-triggered NDAT advertisements.
                                                     // Prevents excessive airtime usage when routes change rapidly.
 
 

@@ -131,10 +131,10 @@ bool LighthouseReckoning::_sendRFCN() {
 // _ndatJitterMs has elapsed.
 void LighthouseReckoning::_sendNDAT() {
     _ndatScheduledMs = LHR_MILLIS();
-    _ndatJitterMs    = _random(0, 501); // 0-500ms random delay to reduce
-                                        // collision probability when multiple
-                                        // neighbors respond to the same
-                                        // beacon/RFCN simultaneously
+    _ndatJitterMs    = _random(0, LHR_NDAT_JITTER_MAX_MS + 1);  // 0-500ms random delay to reduce
+                                                                // collision probability when multiple
+                                                                // neighbors respond to the same
+                                                                // beacon/RFCN simultaneously
     _ndatPending     = true;
 }
 
@@ -430,7 +430,7 @@ lhr_update_result_t LighthouseReckoning::_confirmDataRes() {
     // The neighbor table is deliberately NOT cleared here: a neighbor that is only
     // busy must not cost us the route, and clearing would lift the "strictly closer
     // than we were" rule for whoever answers first.
-    if (!_requestedRFCN && (now - _dataResStartTime >= _dataResendDelayMs * 2)) {
+    if (!_requestedRFCN && (now - _dataResStartTime >= _rfcnDelayMs())) {
         LHR_DEBUG_PRINTLN("[RETRY] Timeout, sending RFCN");
         _cycleProbeSent = _sendRFCN();
 

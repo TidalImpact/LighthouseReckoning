@@ -193,7 +193,7 @@ unsigned long LighthouseReckoning::getNextUpdateInMs() const {
             return dueIn(_rfcnSendTime + _rfcnWaitDelayMs);
         }
         if (_dataResend) {
-            return dueIn(_dataResStartTime + (_dataResendDelayMs * 2));
+            return dueIn(_dataResStartTime + _rfcnDelayMs());
         }
         return dueIn(_dataResStartTime + _dataResendDelayMs);
     }

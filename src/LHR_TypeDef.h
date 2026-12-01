@@ -180,6 +180,14 @@ constexpr unsigned long LHR_NDAT_BUSY_BACKOFF_MS = 500;
 constexpr unsigned long LHR_NDAT_ERROR_BACKOFF_MS = 1000;
 // Minimum extra wait after a radio error before the NDAT is retried.
 
+constexpr unsigned long LHR_NDAT_JITTER_MAX_MS = 500;
+// Upper bound (inclusive) of the random delay before a scheduled NDAT is
+// sent, to reduce collisions when several neighbors answer the same trigger.
+
+constexpr unsigned long LHR_DEFAULT_MIN_TRIGGERED_NDAT_GAP_MS = 1000;
+// Minimum spacing between event-triggered NDAT advertisements. Prevents
+// excessive airtime usage when routes change rapidly.
+
 
 // ================================================================
 // Protocol Constants — Duty Cycle
