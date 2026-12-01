@@ -189,13 +189,25 @@ unsigned long LighthouseReckoning::getNextUpdateInMs() const {
         if (!_dataResCycleActive) {
             return 0;
         }
+
+        unsigned long retryDue;
         if (_requestedRFCN) {
-            return dueIn(_rfcnSendTime + _rfcnWaitDelayMs);
+            retryDue = dueIn(_rfcnSendTime + _rfcnWaitDelayMs);
         }
-        if (_dataResend) {
-            return dueIn(_dataResStartTime + _rfcnDelayMs());
+        else if (_dataResend) {
+            retryDue = dueIn(_dataResStartTime + _rfcnDelayMs());
         }
-        return dueIn(_dataResStartTime + _dataResendDelayMs);
+        else {
+            retryDue = dueIn(_dataResStartTime + _dataResendDelayMs);
+        }
+
+        // update() sends the route-lost NDAT (255) even while we wait for a DATA_RES,
+        // so wake up for it too instead of only for the next retry step.
+        if (_ndatPending && _hopsToHome == LHR_HOPS_NO_ROUTE) {
+            unsigned long ndatDue = dueIn(_ndatScheduledMs + _ndatJitterMs);
+            if (ndatDue < retryDue) retryDue = ndatDue;
+        }
+        return retryDue;
     }
 
     if (_beaconDue) {
