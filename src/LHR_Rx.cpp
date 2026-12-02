@@ -222,9 +222,18 @@ void LighthouseReckoning::_handleDATA(uint8_t* buf, size_t len, float rssi, floa
     uint8_t seqNum = buf[LHR_DATA_OFFSET_SEQ_NUM];
     LHR_DEBUG_PRINTLN("[DATA] From 0x%08X to 0x%08X ttl=%d", senderId, receiverId, buf[LHR_DATA_OFFSET_TTL]);
 
+    // No route: we cannot forward this packet, and an ACK would take custody of it.
+    // Refuse instead. An NDAT with hops 255 tells the sender that we are not a usable
+    // next hop; it keeps the packet and switches neighbor at its next resend.
+    if (_hopsToHome == LHR_HOPS_NO_ROUTE) {
+        LHR_DEBUG_PRINTLN("[DATA] No route, refusing packet from 0x%08X with NDAT 255", senderId);
+        _sendNdatNack();
+        return;
+    }
+
     _lastPacketSenderId = senderId;
 
-    // ACK unconditionally, even before checking for duplicates: if our
+    // ACK unconditionally (except when refused above for lack of a route), even before checking for duplicates: if our
     // previous DATA_RES for this seq was lost in transit, the sender will
     // retransmit the same packet. ACKing again here lets that retry
     // resolve even though we drop the (duplicate) payload below.

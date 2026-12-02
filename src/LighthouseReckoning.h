@@ -837,6 +837,7 @@ private:
     lhr_tx_result_t _transmit           (const uint8_t* buf, size_t len);
     void            _startReceive       ();
     void            _sendDATARES        (uint32_t receiverId, uint8_t seqNum);
+    void            _sendNdatNack       ();
     
 
     // ------------------------------------------------------------------

@@ -247,6 +247,28 @@ void LighthouseReckoning::_sendDATARES(uint32_t receiverId, uint8_t seqNum) {
 }
 
 
+// Refuses a DATA packet we cannot forward: an NDAT with hops 255 goes out where
+// the DATA_RES would have gone. Sent immediately, without NDAT jitter, and it
+// does not touch the NDAT bookkeeping (_ndatPending, _lastAdvertisedHops).
+void LighthouseReckoning::_sendNdatNack() {
+#if LHR_ENCRYPTION_SUPPORTED
+    if (_encryptionEnabled) {
+        uint8_t buf[LHR_NDAT_ENC_LEN];
+        lhr_err_t err = _buildEncryptedNDAT(buf);
+        if (err != LHR_OK) {
+            LHR_DEBUG_PRINTLN("[NDAT] Encrypted NACK build failed, err=%d", err);
+            return;
+        }
+        _transmit(buf, LHR_NDAT_ENC_LEN);
+        return;
+    }
+#endif // LHR_ENCRYPTION_SUPPORTED
+    uint8_t buf[LHR_NDAT_LEN];
+    _buildNDAT(buf);
+    _transmit(buf, LHR_NDAT_LEN);
+}
+
+
 // ================================================================
 // Packet Forwarding
 // ================================================================
