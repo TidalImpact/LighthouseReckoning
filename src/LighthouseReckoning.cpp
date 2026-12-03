@@ -37,6 +37,9 @@ void LighthouseReckoning::_reset() {
     _ndatJitterMs           = 0;
     _lastPacketSenderId     = 0;
     _lastAdvertisedHops     = LHR_HOPS_NO_ROUTE;
+    _holdDownHops           = LHR_HOPS_NO_ROUTE;
+    _holdDownUntilMs        = 0;
+    _holdDownActive         = false;
     _txInProgress           = false;
     _txDone                 = false;
     _minimumAcceptedHops    = 0;
@@ -224,6 +227,11 @@ unsigned long LighthouseReckoning::getNextUpdateInMs() const {
     unsigned long t = dueIn(_lastBeaconMs + _beaconIntervalMs);
     if (t < best) best = t;
 
+    if (_holdDownActive && _hopsToHome == LHR_HOPS_NO_ROUTE) {
+        t = dueIn(_holdDownUntilMs);
+        if (t < best) best = t;
+    }
+
     return best;
 }
 
@@ -356,6 +364,14 @@ lhr_update_result_t LighthouseReckoning::update() {
     if (_ndatPending && (!_waitingForDataRes || _hopsToHome == LHR_HOPS_NO_ROUTE) && (LHR_MILLIS() - _ndatScheduledMs) >= _ndatJitterMs) {
         LHR_DEBUG_PRINTLN("[UPDATE] Sending pending NDAT");
         return _sendPendingNdat();
+    }
+
+    // Hold-down is over: ask for fresh NDATs now instead of waiting for the next beacon.
+    // Without a route the beacon is an RFCN.
+    if (_holdDownActive && _hopsToHome == LHR_HOPS_NO_ROUTE && (long)(LHR_MILLIS() - _holdDownUntilMs) >= 0) {
+        LHR_DEBUG_PRINTLN("[ROUTE] Hold-down over, asking neighbors for their NDAT");
+        _holdDownActive = false;
+        _beaconDue      = true;
     }
 
     if (!_beaconDue && (LHR_MILLIS() - _lastBeaconMs) >= _beaconIntervalMs) {

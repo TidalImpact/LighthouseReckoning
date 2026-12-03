@@ -179,7 +179,14 @@ void LighthouseReckoning::_ndatDone(bool sent) {
     _ndatPending  = false;
     _ndatAttempts = 0;
     if (sent) {
-        _lastTriggeredNdatMs = LHR_MILLIS();
+        unsigned long now = LHR_MILLIS();
+
+        if (_hopsToHome == LHR_HOPS_NO_ROUTE && _lastAdvertisedHops != LHR_HOPS_NO_ROUTE) {
+            _holdDownHops    = _lastAdvertisedHops;
+            _holdDownUntilMs = now + _holdDownWindowMs();
+            _holdDownActive  = true;
+        }
+        _lastTriggeredNdatMs = now;
         _lastAdvertisedHops  = _hopsToHome;     // Store the last advertised hop count to detect changes and advertise a new route faster when the current route changes.
     }
 }

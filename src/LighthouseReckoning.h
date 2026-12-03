@@ -588,6 +588,13 @@ private:
     uint8_t         _currentSeqNum      = 0;                    // Sequence number counter for DATA packets originated by this node.
                                                                 // Incremented for every new locally generated DATA packet.
 
+    // Hold-down after losing the route. Everything that routes through us advertised more hops than
+    // we did, so for a short window after our 255 went out we only take neighbours with
+    // hops <= the value we had advertised before (see _isAdmissibleNeighbor()).
+    uint8_t         _holdDownHops       = LHR_HOPS_NO_ROUTE;
+    unsigned long   _holdDownUntilMs    = 0;
+    bool            _holdDownActive     = false;
+
 
     // ------------------------------------------------------------------
     // Configuration
@@ -599,6 +606,10 @@ private:
 
     // Time after the start of a retry cycle at which the RFCN goes out.
     unsigned long _rfcnDelayMs() const { return _dataResendDelayMs * 2; }
+
+    // How long the hold-down lasts after the 255 went out: long enough for a neighbour to have
+    // processed it.
+    unsigned long _holdDownWindowMs() const { return _dataResendDelayMs * 2; }
 
 
     // ------------------------------------------------------------------
