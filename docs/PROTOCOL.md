@@ -4,7 +4,9 @@
 
 **Protocol Version:** V1.1 (packet format 1.1.0) — extends V1.0.0 with
 an optional Encryption Mode (Section 2.10). The wire format used when
-Encryption Mode is disabled is unchanged from 1.0.0.
+Encryption Mode is disabled is unchanged from 1.0.0. The routing behavior
+described in this document corresponds to library release 1.4.0, which does
+not change any packet layout (Section 10).
 **Status:** Stable packet format for both unencrypted (1.0.0) and
 Encrypted (1.1.0) operation.
 
@@ -109,8 +111,9 @@ as the sole distance metric. Every Node tracks how many hops it currently
 believes it is from Home. Nodes advertise this value to their neighbors,
 both periodically and reactively when it changes. A Node uses these
 advertisements to pick a single neighbor as its own next hop toward Home —
-namely, whichever neighbor offers the shortest resulting path, with signal
-strength as a tiebreaker (see [Section 4](#4-routing-algorithm)).
+namely, whichever eligible neighbor (one that is strictly closer to Home than
+the Node itself) offers the shortest resulting path, with signal strength as a
+tiebreaker (see [Section 4](#4-routing-algorithm)).
 
 ### 1.6 Hop-by-Hop Confirmation Instead of End-to-End Acknowledgment
 
@@ -122,10 +125,13 @@ data packet directly to another, the receiving Node confirms that specific,
 single transmission back to the sender — as soon as it determines the
 transmission was addressed to it, before evaluating whether the payload
 itself will be kept, relayed, or discarded (see
-[Section 3.1](#31-data)). A multi-hop path is therefore only as reliable as
-the concatenation of independently-confirmed single hops; the protocol
-itself does not verify or guarantee that a chain of successful hops adds up
-to the packet having reached Home.
+[Section 3.1](#31-data)). There are two exceptions, both described in
+Section 3.1: a Node that already has an unconfirmed transmission of its own
+outstanding discards the packet without any reply, and a Node that has no
+route to Home refuses the transmission instead of confirming it. A multi-hop
+path is therefore only as reliable as the concatenation of independently-confirmed
+single hops; the protocol itself does not verify or guarantee that a chain
+of successful hops adds up to the packet having reached Home.
 
 ---
 
@@ -161,18 +167,16 @@ resulting hop count that route implies.
 
 - **Set by:** the Node itself, based on [NDAT](#33-ndat) advertisements
   received from its neighbors.
-- **Changed by:** re-evaluation whenever a new or updated advertisement is
-  received that implies a better (shorter, or equal with stronger signal)
-  route than the one currently in use, or whenever the currently-used
-  neighbor is removed from the Node's neighbor information (see
-  [Section 2.7](#27-neighbor-information)).
-- **Invalid when:** no neighbor is currently known that offers a usable
-  route (see **Hop Count** below). This is the case before any usable
-  advertisement has been received, after every known neighbor offering a
-  route has been removed, and immediately upon escalating to route recovery
-  during the DATA retry cycle (see
-  [Section 5](#5-data-transmission-flow)), which discards previously
-  learned routing information before soliciting fresh advertisements.
+- **Changed by:** re-evaluation whenever the Node's neighbor information
+  changes — a neighbor is added, refreshed, or removed, or advertises a
+  different Hop Count (see [Section 2.7](#27-neighbor-information)). Which
+  neighbors are eligible is defined in [Section 4](#4-routing-algorithm).
+- **Invalid when:** no eligible neighbor is known (see
+  [Section 4](#4-routing-algorithm)). This is the case before any usable
+  advertisement has been received, after every neighbor that offered a route
+  has been removed or has become ineligible (including a neighbor that
+  advertises Hop Count `255`), and when the DATA retry cycle declares the
+  route lost (see [Section 5](#5-data-transmission-flow)).
 
 ### 2.4 Hop Count
 
@@ -182,9 +186,10 @@ it is from Home. Advertised in every [NDAT](#33-ndat) packet.
 - `0` — reserved to mean the advertising device is Home itself.
 - `255` — reserved to mean "no route" — the advertising device does not
   currently have a usable path to Home. A Node in this state MUST NOT be
-  selected by its neighbors as a next hop, and SHOULD NOT advertise NDAT at
-  all while in this state, since doing so provides no useful routing
-  information.
+  selected by its neighbors as a next hop. A Node without a route does not
+  advertise periodically ([Section 3.3](#33-ndat)); it sends Hop Count `255`
+  only (a) once, when it loses a route it previously held, and (b) as a
+  refusal of a DATA packet addressed to it ([Section 3.1](#31-data)).
 - `1`–`254` — the number of relayed hops between the advertising device and
   Home, along its currently selected route.
 
@@ -196,10 +201,11 @@ it is from Home. Advertised in every [NDAT](#33-ndat) packet.
   this field with `255` MUST be treated by receivers as "no usable route
   via this neighbor," not as a numeric hop distance. Because a Node's own
   Hop Count is derived by adding one to its selected next hop's advertised
-  value, a next hop advertising `254` yields a resulting value of `255` —
-  numerically indistinguishable from the "no route" sentinel. This
-  specification does not define a resolution for this case beyond noting
-  that it is a property of the one-byte Hop Count encoding.
+  value, a next hop advertising `254` would yield a resulting value of `255` —
+  numerically indistinguishable from the "no route" sentinel. A Node
+  therefore MUST NOT select a neighbor advertising `254` or `255` as its next
+  hop; the largest Hop Count a Node can hold is `254` (via a neighbor
+  advertising `253`).
 
 ### 2.5 TTL (Time to Live)
 
@@ -217,9 +223,11 @@ and MAY forward the packet using the decremented value — meaning a packet
 whose TTL has just been decremented to `0` is still transmitted once more
 by the Node performing that decrement. If the received TTL is already `0`,
 the Node MUST NOT decrement it further and MUST NOT forward the packet; it
-is discarded at that Node instead. TTL is the only mechanism by which a
-packet's propagation is bounded; the protocol carries no separate,
-time-based expiry for packets (see **Packet Lifetime** below).
+is discarded at that Node instead. Home does not forward packets; it
+delivers a received DATA packet to the application regardless of its TTL
+value. TTL is the only mechanism by which a packet's propagation is bounded;
+the protocol carries no separate, time-based expiry for packets (see
+**Packet Lifetime** below).
 
 ### 2.6 Sequence Number
 
@@ -239,8 +247,13 @@ duplicate detection (see **Duplicate Detection** below and
   evaluated jointly with the Receiver ID of a received DATA_RES (see
   [Section 3.2](#32-data_res)).
 
-The one-byte range means a Node's Sequence Number counter wraps after 255
-consecutively originated packets.
+The one-byte range means a Node's Sequence Number counter wraps after 256
+consecutively originated packets (values `0` through `255`). This
+specification does not define the counter's initial value after a restart. A
+restarted Node may therefore originate (Source ID, Sequence Number) pairs
+that a receiver still holds in its duplicate-detection history; the receiver
+then discards those packets as duplicates (see
+[Section 2.9](#29-duplicate-detection)).
 
 ### 2.7 Neighbor Information
 
@@ -249,12 +262,17 @@ from — its neighbors — including at minimum each neighbor's Node ID and
 most recently advertised Hop Count.
 
 - **Set by:** the receiving Node, upon receiving an [NDAT](#33-ndat)
-  advertisement from a previously-unseen neighbor.
+  advertisement from a previously-unseen device that satisfies the admission
+  rule of [Section 4](#4-routing-algorithm).
 - **Changed by:** the receiving Node, upon receiving a subsequent NDAT from
   an already-known neighbor (refreshing that neighbor's advertised Hop
-  Count and the time it was last heard from).
+  Count, including a change to `255`, and the time it was last heard from).
 - **Invalid when:** a neighbor is removed after a bounded number of
-  advertisement intervals pass without a fresh NDAT being heard from it.
+  advertisement intervals pass without a fresh NDAT being heard from it, or
+  when the DATA retry cycle removes it as unresponsive (see
+  [Section 5](#5-data-transmission-flow)). All neighbor information is
+  discarded when no eligible neighbor remains (see
+  [Section 4](#4-routing-algorithm)).
   Neighbor storage also has a finite capacity; when full, a newly-heard
   neighbor MAY still be added by displacing the currently worst-known
   neighbor (the one with the greatest Hop Count, or weakest signal among
@@ -281,8 +299,13 @@ A received DATA packet is identified, for duplicate-detection purposes, by
 the combination of its Source ID and Sequence Number. A receiving Node
 keeps a bounded history of recently-seen (Source ID, Sequence Number)
 pairs; the exact size of this history is an implementation parameter, not
-fixed by this specification. Receiving a DATA_RES for a hop still occurs
-even when the underlying DATA packet turns out to be a duplicate — see
+fixed by this specification. The history has no time component: once it is
+full, the oldest entry is replaced by a newer one, and a pair that has been
+replaced is no longer recognized. A DATA packet that is refused (see
+[Section 3.1](#31-data)), or that is discarded because the receiving Node
+already has an unconfirmed transmission outstanding, is not recorded, so its
+retransmission is processed normally. Receiving a DATA_RES for a hop still
+occurs even when the underlying DATA packet turns out to be a duplicate — see
 [Section 3.1](#31-data).
 
 ### 2.10 Encryption Mode
@@ -457,13 +480,14 @@ self-originated packets and to packets being relayed.
 
 **Reception and forwarding behavior:** Upon receiving a structurally valid
 DATA packet addressed to it (Receiver ID matches its own Node ID), a Node
-MUST:
+that is Home or that has a route to Home MUST:
 
 1. Transmit a [DATA_RES](#32-data_res) back to the Sender ID of the
    received packet, confirming this specific hop — before performing any
    of the steps below. This confirms only that the transmission was
    received; it does not imply the packet will be kept, relayed, or is
-   even a new (non-duplicate) packet.
+   even a new (non-duplicate) packet. A Node without a route to Home does
+   not do this; it refuses the packet instead (see **Refusal** below).
 2. Determine whether the packet (identified by Source ID and Sequence
    Number) is a duplicate of one already processed. If so, discard it —
    no further action is taken.
@@ -483,10 +507,27 @@ MUST:
    packet is then subject to the same transmission and retry behavior as a
    self-originated one (see [Section 5](#5-data-transmission-flow)).
 
+**Refusal.** A Node that is not Home, has no route to Home (Hop Count `255`)
+and is not waiting for the confirmation of a transmission of its own (see
+below) MUST NOT confirm a DATA packet addressed to it and MUST NOT take
+custody of it. Instead it MUST immediately transmit an
+[NDAT](#33-ndat) advertising Hop Count `255`, in the place where the DATA_RES
+would otherwise have been sent, and discard the packet without recording it
+for duplicate detection. The refusal is best-effort: if it cannot be
+transmitted, the sending Node recovers through its normal retry behavior
+(see [Section 5](#5-data-transmission-flow)). A Node that receives an NDAT
+advertising Hop Count `255` from its selected next hop MUST treat that
+neighbor as ineligible (see [Section 4](#4-routing-algorithm)); it keeps the
+outstanding packet and sends it to the newly selected next hop, if any, at
+its next transmission under the retry behavior.
+
 A Node that already has an unconfirmed DATA transmission of its own
 outstanding MUST NOT accept a newly-received DATA packet for processing;
-such a packet is discarded on arrival (the sending Node's own retry
-mechanism will result in it being retried later).
+such a packet is discarded on arrival, with neither a DATA_RES nor a refusal
+(the sending Node's own retry mechanism will result in it being retried
+later). This takes precedence over the refusal: a Node that has lost its
+route while it still holds an unconfirmed packet discards DATA addressed to
+it without any reply.
 
 **Discard conditions:** A DATA packet is discarded, rather than kept or
 forwarded, when any of the following is true:
@@ -495,9 +536,15 @@ forwarded, when any of the following is true:
 - The receiving Node already has an unconfirmed DATA transmission of its
   own outstanding.
 - It is recognized as a duplicate of one already processed.
-- Its TTL, as received, is already `0`.
-- The receiving Node (if not Home) has no valid next hop toward Home to
-  forward it to.
+- Its TTL, as received, is already `0` (relaying Nodes only; Home delivers
+  the packet regardless of its TTL).
+- The receiving Node is not Home and has no route to Home; the packet is
+  refused as described above rather than confirmed.
+
+A Node that loses its route after it has confirmed a packet keeps that
+packet and continues the retry behavior of
+[Section 5](#5-data-transmission-flow); the packet is dropped once the retry
+limit is reached.
 
 ---
 
@@ -575,25 +622,44 @@ sole mechanism by which Nodes learn routes (see
 
 **How neighbors learn routes from NDAT:** A Node receiving an NDAT records
 or refreshes the advertising device as a neighbor, together with its
-advertised Hop Count (see [Section 2.7](#27-neighbor-information)). The
-receiving Node then evaluates whether using the advertiser as its next hop
-— which would give it a resulting distance of the advertiser's Hops + 1 —
-improves on its own current route. If so, it selects the advertiser as its
-new next hop and updates its own advertised Hop Count accordingly. Home
-does not process received NDAT (see [Section 2.2](#22-home-node)).
+advertised Hop Count, subject to the admission rule of
+[Section 4](#4-routing-algorithm) (see also
+[Section 2.7](#27-neighbor-information)). It then re-evaluates its route as
+described in [Section 4](#4-routing-algorithm). An NDAT advertising Hop Count
+`255` from a known neighbor marks that neighbor as having no route; from a
+device that is not a known neighbor it is ignored. Home does not process
+received NDAT (see [Section 2.2](#22-home-node)).
 
-**When NDAT is sent:** NDAT is sent under three circumstances:
+**When NDAT is sent:** NDAT is sent under four circumstances:
 
 1. Periodically, as a broadcast beacon, whenever the sending Node
    currently has a route to Home. A Node with no current route SHOULD NOT
    send a periodic NDAT and SHOULD instead send an [RFCN](#34-rfcn) at that
    time.
-2. In direct response to a received RFCN.
+2. In response to a received RFCN. A Node without a route does not respond
+   (see [Section 3.4](#34-rfcn)), except that a Node that has just lost its
+   route sends its pending Hop Count `255` advertisement.
 3. Reactively, shortly after the Node's own Hop Count changes, independent
    of the periodic schedule — subject to a minimum spacing between such
    reactive advertisements, to bound airtime usage if a route changes
-   repeatedly in a short period. The specific minimum spacing is an
+   repeatedly in a short period. When a Node loses its route, the
+   advertisement of Hop Count `255` is sent once, on a best-effort basis; the
+   minimum spacing may
+   delay it but MUST NOT suppress it. The specific minimum spacing is an
    implementation parameter, not fixed by this specification.
+4. As the refusal of a DATA packet addressed to a Node without a route (see
+   [Section 3.1](#31-data)). This NDAT is sent immediately and is not subject
+   to the minimum spacing.
+
+An NDAT sent under circumstances 1 to 3 SHOULD be preceded by a short random
+delay, so that advertisements triggered by the same event at several Nodes do
+not collide. The length of this delay is an implementation parameter.
+
+While a Node has an unconfirmed DATA transmission of its own outstanding, it
+SHOULD defer NDAT transmissions under circumstances 1 to 3, because its radio
+cannot receive the awaited DATA_RES while it transmits. The only exception is
+the Hop Count `255` advertisement of a lost route. Such a Node therefore does
+not answer an RFCN until its transmission is confirmed or dropped.
 
 ---
 
@@ -614,7 +680,8 @@ carries no Node ID or other identifying field.
 broadcasting its own current [NDAT](#33-ndat), regardless of role — Home
 responds to RFCN as well, always advertising itself at zero hops.
 Except when the responding Node itself currently has no route to Home
-(Hop Count = 255), in which case it SHOULD NOT respond.
+(Hop Count = 255), in which case it SHOULD NOT respond. A Node that already
+has an NDAT transmission pending MAY ignore the RFCN.
 
 **Response mechanism:** Because RFCN does not identify its originator, the
 resulting NDAT response is a general broadcast, available to any listening
@@ -627,12 +694,15 @@ sent the RFCN.
    learned.
 2. At its regular beacon interval, in place of NDAT, whenever it currently
    has no route to Home.
-3. As part of escalated route recovery during the DATA transmission and
-   retry cycle (see [Section 5](#5-data-transmission-flow)), after
+3. As part of the DATA transmission and retry cycle (see
+   [Section 5](#5-data-transmission-flow)): once per cycle, after
    confirmation of an outstanding DATA transmission has not been received
-   within the expected time. This escalation also discards the Node's
-   currently known routing information, so that the resulting NDAT
-   responses are evaluated afresh.
+   within the expected time. The resulting NDAT responses refresh the Node's
+   routing information, and a response from the selected next hop shows that
+   it is still reachable. The RFCN does not discard routing information.
+4. When the hold-down interval after a route loss ends while the Node still
+   has no route (see [Section 4](#4-routing-algorithm)): the Node sends its
+   RFCN at that point instead of waiting for the next beacon.
 
 ---
 
@@ -761,19 +831,64 @@ established exclusively through NDAT advertisements received from
 neighbors; there is no other mechanism by which a Node learns a path to
 Home.
 
-**Next-hop selection:** Among all currently known neighbors that
-themselves have a valid route to Home (Hop Count other than the "no route"
-sentinel), a Node selects as its next hop whichever neighbor offers the
-lowest resulting distance (that neighbor's Hop Count + 1). When more than
-one known neighbor is tied on resulting distance, the neighbor with the
-stronger received signal strength is selected. The selected next hop's
-resulting distance becomes this Node's own advertised Hop Count.
+**Eligible neighbors:** A neighbor is eligible as next hop only if it
+advertises a Hop Count from `0` to `253` that is also strictly smaller than
+the Node's own current Hop Count. A neighbor advertising `254` or `255` is
+never eligible (see [Section 2.4](#24-hop-count)). A Node that currently has
+no route (own Hop Count `255`) therefore considers every neighbor that
+advertises a Hop Count from `0` to `253`, except while the hold-down rule
+below applies, which restricts this further. This
+rule prevents a Node from selecting a neighbor that is itself routing
+through it.
+
+**Admission:** A device that is not yet a known neighbor is added to the
+neighbor information only if it would be eligible at that moment, including
+the restriction of the hold-down rule below. A device
+that is already a known neighbor is updated in every case, so that a Hop
+Count increase, or a change to `255`, takes effect.
+
+**Next-hop selection:** Among all eligible neighbors, a Node selects as its
+next hop whichever offers the lowest resulting distance (that neighbor's Hop
+Count + 1). When more than one eligible neighbor is tied on resulting
+distance, the neighbor with the stronger received signal strength is
+selected. The selected next hop's resulting distance becomes this Node's own
+advertised Hop Count.
 
 **Multiple possible routes:** As described above, ties are resolved by
 signal strength. A Node SHOULD also keep track of its next-best candidate
-neighbor (by the same ordering), for use as an alternative next hop when
-the primary selection is not usable for a particular transmission (see
-[Section 3.1](#31-data)).
+neighbor, for use as an alternative next hop when the primary selection is
+not usable for a particular transmission (see
+[Section 3.1](#31-data)). Because the selected next hop already advertises the
+lowest Hop Count among the eligible neighbors, an alternative is a neighbor
+advertising the same Hop Count. A neighbor that is one hop further away is not
+eligible. If no such neighbor exists, there is no alternative.
+
+**Loss of route:** A Node loses its route when no eligible neighbor remains:
+neighbors expired or were removed (see
+[Section 2.7](#27-neighbor-information) and
+[Section 5](#5-data-transmission-flow)), or the selected neighbor advertised
+a Hop Count that is no longer strictly smaller than the Node's own, including
+`255`. When it loses its route, the Node discards its remaining neighbor
+information, keeps the Hop Count it had advertised before the loss (the
+reference value of the hold-down rule below), and advertises Hop Count `255`
+once, on a best-effort basis ([Section 3.3](#33-ndat)), so that neighbors
+that routed through it stop doing so.
+
+**Hold-down:** After a Node has lost its route, a neighbor that routed
+through it may still advertise its old Hop Count, because it has not yet
+processed the Node's `255`. Every such neighbor advertises a larger Hop Count
+than the Node advertised before the loss. Selecting it would create a loop.
+From the moment the route is lost until a hold-down interval has elapsed
+after the `255` advertisement was sent, a Node SHOULD therefore admit only
+neighbors advertising a Hop Count less than or equal to the Hop Count it had
+advertised before the loss. The interval SHOULD be long enough for
+neighbors to have received the `255`; its length is an implementation
+parameter. When it ends and the Node still has no route, the Node SHOULD
+send an RFCN at once ([Section 3.4](#34-rfcn)). The hold-down state is not
+preserved across a restart, because a restarted Node has no previous Hop
+Count. The hold-down also depends on the `255` advertisement having been
+transmitted; if an implementation gives up on that advertisement, no
+hold-down takes effect.
 
 **No route available:** A Node that has not yet learned any route to Home
 (Hop Count in the reserved "no route" state) has no next hop to address
@@ -797,8 +912,8 @@ originates data; Relay B forwards it; Home is the destination.
    [Section 4](#4-routing-algorithm)).
 3. **DATA transmission** — A transmits the DATA packet.
 4. **Reception by relay** — B receives the packet, recognizes itself as
-   the addressed Receiver, and immediately confirms this hop (step 5)
-   before evaluating anything else.
+   the addressed Receiver, and — as it has a route to Home — immediately
+   confirms this hop (step 5) before evaluating anything else.
 5. **DATA_RES from B to A** — B transmits a DATA_RES back to A, confirming
    this specific hop. A, matching Receiver ID and Sequence Number against
    its outstanding transmission, marks this hop as confirmed.
@@ -836,32 +951,61 @@ sequenceDiagram
 received a matching DATA_RES MUST, after a resend delay, retransmit the
 same packet unchanged. If confirmation is still not received after a
 further, equal delay (i.e. twice the resend delay from the original
-transmission), the Node MUST escalate to route recovery: it discards its
-currently known routing information and broadcasts an RFCN. After waiting
-a further, separately configurable duration for NDAT responses, the whole
-cycle — transmit, resend, escalate — restarts from the beginning, using
-the freshly discovered routing information (if any). This repeats for a
-bounded number of cycles; once exceeded, the packet is dropped.
+transmission), the Node MUST broadcast an RFCN. The RFCN solicits fresh NDAT
+advertisements and serves as a liveness probe of the selected next hop.
+After waiting a further, separately configurable duration for NDAT
+responses, the Node evaluates its next hop:
+
+- If it has heard an NDAT from the selected next hop since the cycle
+  started, the next hop is considered reachable and the Node keeps its route.
+  An NDAT that makes the neighbor ineligible (Hop Count `255`, or no longer
+  strictly smaller than the Node's own) is not such evidence: it ends the
+  neighbor's selection at once ([Section 4](#4-routing-algorithm)), so the
+  evaluation concerns the next hop selected afterwards, if any.
+- Otherwise, if an alternative next hop is known (a neighbor advertising the
+  same Hop Count, see [Section 4](#4-routing-algorithm)), the Node removes the
+  silent neighbor and switches to the alternative.
+- Otherwise, in the last permitted cycle, the route is declared lost (see
+  [Section 4](#4-routing-algorithm)).
+- Otherwise, the next cycle uses the same next hop again.
+
+The evidence that a next hop is reachable is any NDAT received from it while
+it remains the selected next hop. A next hop that has an unconfirmed
+transmission of its own outstanding defers its NDAT transmissions (see
+[Section 3.3](#33-ndat)) and may therefore be judged silent although it is
+operating normally.
+
+If no eligible next hop remains after an NDAT has been processed, for example
+because the selected next hop advertised Hop Count `255` and there is no
+alternative, the route is lost immediately (see
+[Section 4](#4-routing-algorithm)), in any cycle and without waiting for the
+last one.
+
+No evaluation takes place if the RFCN could not be transmitted or no next hop
+is known. The whole cycle — transmit, resend, probe — then restarts from the
+beginning. This repeats for a bounded number of cycles; once exceeded, the
+packet is dropped.
 
 | Time (relative to the start of one cycle) | Action |
 |---|---|
 | Cycle start | Packet (re-)transmitted; this counts as one retry cycle |
 | + resend delay | If still unconfirmed: same packet retransmitted unchanged |
-| + 2 × resend delay | If still unconfirmed: routing information discarded; RFCN broadcast |
-| + 2 × resend delay + RFCN wait duration | Cycle ends; a new cycle begins from the start |
+| + 2 × resend delay | If still unconfirmed: RFCN broadcast |
+| + 2 × resend delay + RFCN wait duration | Next hop evaluated; cycle ends; a new cycle begins from the start |
 
 The resend delay, the RFCN wait duration, and the maximum number of cycles
 are all implementation-configurable parameters, not fixed by this
 specification (see [Section 8](#8-timing-requirements)).
 
 **Timeout behavior:** The absence of a matching DATA_RES within the
-expected window is the sole signal a sending Node has that a transmission
-may have failed; the protocol provides no other failure notification for a
-single hop.
+expected window is the signal a sending Node has that a transmission may
+have failed. An NDAT advertising Hop Count `255` from the selected next hop
+is an explicit refusal (see [Section 3.1](#31-data)); the protocol provides
+no other failure notification for a single hop.
 
 **Route recovery:** RFCN, as described above, is the mechanism by which a
-Node recovers routing information when confirmation is not being received,
-as well as when it has no route at all.
+Node verifies its next hop and refreshes its routing information when
+confirmation is not being received, as well as when it has no route at all.
 
 ---
 
@@ -887,14 +1031,22 @@ as well as when it has no route at all.
   preventing indefinite propagation. See [Section 2.5](#25-ttl-time-to-live).
 - **Immediate-loop avoidance:** a relaying Node SHOULD NOT return a packet
   directly to the neighbor it was just received from when an alternative
-  next hop is known, avoiding a trivial two-Node bounce. A loop spanning
-  three or more Nodes is not directly prevented, but is bounded both by
-  TTL and by duplicate detection, which discards the packet as soon as it
-  revisits a Node that already processed it.
-  See [Section 3.1](#31-data).
+  next hop is known, avoiding a trivial two-Node bounce. See
+  [Section 3.1](#31-data).
+- **Loop prevention:** the eligibility rule and the hold-down interval
+  ([Section 4](#4-routing-algorithm)) are designed to prevent a Node from
+  selecting a neighbor that routes through it. Transient loops during route
+  changes cannot be excluded entirely; they are bounded both by TTL and by
+  duplicate detection, which discards the packet as soon as it revisits a
+  Node that already processed it.
+- **Refusal without a route:** a Node without a route does not confirm DATA
+  addressed to it but refuses it with an NDAT advertising Hop Count `255`, so
+  that the sender keeps custody of the packet and selects another next hop
+  (see [Section 3.1](#31-data)).
 - **Route recovery:** RFCN allows a Node to solicit fresh NDAT
   advertisements from its neighbors when routing information needs to be
-  (re-)established. See [Section 3.4](#34-rfcn).
+  (re-)established or the next hop needs to be verified. See
+  [Section 3.4](#34-rfcn).
 - **Neighbor expiration:** a neighbor not heard from for a bounded number
   of advertisement intervals is removed from a Node's neighbor
   information. See [Section 2.7](#27-neighbor-information).
@@ -905,13 +1057,14 @@ as well as when it has no route at all.
 
 | Condition | Specified behavior |
 |---|---|
-| **No next hop available** | The Node cannot forward or originate DATA traffic until a route is established (see [Section 4](#4-routing-algorithm)). |
-| **DATA_RES lost** | The sending Node's resend delay expires without a matching DATA_RES; it retransmits, escalates to RFCN-based route recovery if still unconfirmed, and eventually discards the packet once the maximum number of retry cycles is exhausted (see [Section 5](#5-data-transmission-flow)). |
-| **Relay unreachable** | Manifests identically to a lost DATA_RES from the sending Node's perspective — the same resend/escalate/drop sequence applies. |
-| **Routing loop** | Directly returning a packet to the Node it was just received from is avoided when an alternative next hop is known (see [Section 6](#6-reliability-mechanisms)); a loop spanning three or more Nodes is not otherwise prevented, but is bounded both by TTL and by duplicate detection, which discards the packet once it revisits a Node that already processed it. |
-| **TTL = 0** | A packet received with TTL already `0` MUST NOT be forwarded; it is discarded — after its hop is still confirmed via DATA_RES (see [Section 2.5](#25-ttl-time-to-live)). |
+| **No next hop available** | The Node cannot forward or originate DATA traffic until a route is established (see [Section 4](#4-routing-algorithm)). A DATA packet addressed to such a Node is refused with an NDAT advertising Hop Count `255` (see [Section 3.1](#31-data)). |
+| **Route lost after confirming a packet** | The Node keeps the packet and continues the retry cycles; it is dropped once the maximum number of cycles is exhausted (see [Section 3.1](#31-data)). |
+| **DATA_RES lost** | The sending Node's resend delay expires without a matching DATA_RES; it retransmits, sends an RFCN if still unconfirmed, evaluates its next hop (switching to an alternative or, in the last cycle, declaring the route lost), and eventually discards the packet once the maximum number of retry cycles is exhausted (see [Section 5](#5-data-transmission-flow)). |
+| **Relay unreachable** | Manifests identically to a lost DATA_RES from the sending Node's perspective — the same resend, probe and drop sequence applies. |
+| **Routing loop** | Directly returning a packet to the Node it was just received from is avoided when an alternative next hop is known (see [Section 6](#6-reliability-mechanisms)). The eligibility rule and hold-down interval of [Section 4](#4-routing-algorithm) are designed to prevent loops; transient loops that still occur are bounded both by TTL and by duplicate detection, which discards the packet once it revisits a Node that already processed it. |
+| **TTL = 0** | A packet received by a relaying Node with TTL already `0` MUST NOT be forwarded; it is discarded — after its hop is still confirmed via DATA_RES. Home delivers such a packet (see [Section 2.5](#25-ttl-time-to-live)). |
 | **Duplicate packet** | Recognized via Source ID and Sequence Number and discarded rather than reprocessed or re-relayed. The hop is still confirmed via DATA_RES regardless (see [Section 2.9](#29-duplicate-detection)). |
-| **Channel unavailable** | A Node senses the channel before transmitting; if activity is detected, the pending transmission is not sent at that time, and no dedicated backoff is scheduled beyond whatever transmission attempt (resend timer, next beacon) would already occur next. |
+| **Channel unavailable** | A Node senses the channel before transmitting; if activity is detected, the transmission is not made at that time. For DATA, RFCN, DATA_RES and the refusal NDAT, no dedicated backoff is scheduled beyond whatever transmission attempt (resend timer, next beacon) would already occur next. An implementation MAY retry a scheduled NDAT after a short backoff, for a bounded number of attempts. |
 
 ---
 
@@ -931,6 +1084,11 @@ of the wire format.
 - **Reactive-advertisement spacing** — the minimum interval enforced
   between reactive NDAT advertisements triggered by a Hop Count change
   (see [Section 3.3](#33-ndat)). Not fixed by this specification.
+- **Hold-down interval** — the time after a lost route during which a Node
+  admits only neighbors that cannot be its own descendants (see
+  [Section 4](#4-routing-algorithm)). Not fixed by this specification.
+- **NDAT delay** — the short random delay before a scheduled NDAT (see
+  [Section 3.3](#33-ndat)). Not fixed by this specification.
 - **Duty cycle window** — transmissions are subject to a regulatory
   airtime budget tracked over a periodic one-hour window. This window
   resets in full once per window boundary, rather than continuously
@@ -984,8 +1142,14 @@ Encryption Mode does **not** provide:
   the PSK remains unchanged, passes MIC verification identically to the
   original. The Duplicate Detection mechanism (Section 2.9) exists to
   handle the protocol's own retries and is not a defense against
-  adversarial replay. Replay protection is anticipated in a later revision
-  and is out of scope for this document.
+  adversarial replay. This includes routing packets: a replayed NDAT, such as
+  one advertising Hop Count `255`, is accepted as genuine. Replay protection
+  is anticipated in a later revision and is out of scope for this document.
+- **Forgery resistance beyond the tag length.** The authentication tag is
+  32 bits long (Section 3.5), so the probability that an attacker
+  without the PSK produces an acceptable packet with a single forged
+  transmission is on the order of N × 2^-32, where N is the number of
+  candidate Nonce values a receiver tests (see Section 2.11).
 - **Key distribution or rotation.** This specification does not define how
   the PSK is established, distributed, or rotated between devices; key
   provisioning is an out-of-band, deployment-specific concern.
@@ -1003,6 +1167,8 @@ specification apply unchanged:
   traffic.
 - **No replay protection beyond duplicate detection**, for the same reason
   given in Section 9.1.
+- **Route manipulation.** A forged NDAT advertising Hop Count `255` under the
+  Node ID of a known neighbor causes receivers to stop using that neighbor.
 
 ### 9.3 Mode Consistency Requirement
 
@@ -1023,6 +1189,14 @@ interoperate: see Section 10.
 with an optional Encrypted variant of each packet type (Section 3.5). The
 Magic byte, Type byte values, and unencrypted packet layouts are unchanged
 from V1.0.0.
+
+**Library release 1.4.0.** The routing behavior described in
+[Sections 3.1](#31-data), [3.3](#33-ndat), [3.4](#34-rfcn),
+[4](#4-routing-algorithm) and [5](#5-data-transmission-flow) is that of
+library release 1.4.0. It does not change any packet layout: the refusal of a
+DATA packet is an ordinary NDAT with Hop Count `255`. Devices running
+different library releases therefore exchange identical packets; their
+routing behavior may differ.
 
 **Backward compatibility.** A network configured with Encryption Mode
 disabled produces and expects wire traffic byte-for-byte identical to a
@@ -1086,7 +1260,7 @@ Total fixed length: 11 bytes.
 | 0 | 1 | Magic | 8-bit unsigned integer | N/A (1 byte) | Fixed value `0xA4`. |
 | 1 | 1 | Type | 8-bit unsigned integer | N/A (1 byte) | Fixed value `0xE1`. |
 | 2 | 4 | Sender ID | 32-bit unsigned integer | Big-endian | Node ID of the advertising device. |
-| 6 | 1 | Hops | 8-bit unsigned integer | N/A (1 byte) | `0` = Home; `1`–`254` = hop distance to Home; `255` = no route. |
+| 6 | 1 | Hops | 8-bit unsigned integer | N/A (1 byte) | `0` = Home; `1`–`254` = hop distance to Home; `255` = no route (also sent as the refusal of a DATA packet, see Section 3.1). |
 
 Total fixed length: 7 bytes.
 
@@ -1161,4 +1335,4 @@ Total fixed length: 18 bytes.
 |---|---|---|
 | Node ID | `0x00000000` | Reserved. Never assigned to a real device. |
 | Hops | `0` | The advertising device is Home. |
-| Hops | `255` | No usable route to Home. MUST NOT be selected as a next hop. |
+| Hops | `255` | No usable route to Home. MUST NOT be selected as a next hop. Sent once when a route is lost, and as the refusal of a DATA packet. |
