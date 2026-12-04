@@ -8,6 +8,8 @@ types, default configuration values, and public API.*
 **Status:** Stable packet format for both unencrypted (1.0.0) and Encrypted
 (1.1.0) operation. Replay protection under Encryption Mode is not yet
 specified (see [PROTOCOL.md](PROTOCOL.md) §9.1).
+**Library release described:** 1.4.0 (see
+[Section 10](#10-compatibility-and-versioning)).
 
 **Creator / Lead Developer:** Fynn Jannis Schulz
 
@@ -110,7 +112,7 @@ The protocol defines two roles:
 > (`LHR_ROLE_NONE = 0`, `LHR_ROLE_HOME = 1`, `LHR_ROLE_NODE = 2`), where
 > `LHR_ROLE_NONE` represents a device that has not yet called either setup
 > method. The two setup methods are named `beginAsHome()` and
-> `beginAsNode()`;
+> `beginAsNode()`.
 
 ### 1.5 Multi-Hop Routing Concept
 
@@ -123,7 +125,10 @@ Lighthouse Reckoning does not provide end-to-end delivery confirmation.
 Reliability is provided independently for each individual radio hop: the
 receiving Node confirms a transmission back to its sender as soon as it
 determines the transmission was addressed to it, before evaluating
-duplication, TTL, or forwarding.
+duplication, TTL, or forwarding. There are two exceptions: a Node without a
+route to Home refuses the transmission instead, and a Node that is itself
+waiting for a confirmation discards it without any reply (see
+[PROTOCOL.md](PROTOCOL.md) §3.1).
 
 ---
 
@@ -145,7 +150,8 @@ Home does not process received NDAT and does not forward DATA packets, but
 does respond to RFCN like any other Node.
 
 > **Reference implementation:** `beginAsHome()` sets the Hop Count to
-> `LHR_HOPS_AS_HOME` (0) and immediately schedules an NDAT broadcast. NDAT
+> `LHR_HOPS_AS_HOME` (0) and marks a beacon as due, so the first `update()`
+> call broadcasts an NDAT; neither setup method transmits by itself. NDAT
 > reception is skipped entirely for a Home-role instance ("Home does not
 > maintain a neighbor table").
 
@@ -154,10 +160,16 @@ does respond to RFCN like any other Node.
 The path information a Node maintains describing how to reach Home.
 
 > **Reference implementation:** `beginAsNode()` sets the Hop Count to
-> `LHR_HOPS_AS_RELAY_INIT` (equal to `LHR_HOPS_NO_ROUTE`, 255) and
-> immediately broadcasts an RFCN. Escalated route recovery (see
-> [Section 5](#5-data-transmission-flow)) clears the entire neighbor table,
-> not just the currently-selected route.
+> `LHR_HOPS_AS_RELAY_INIT` (equal to `LHR_HOPS_NO_ROUTE`, 255) and marks a
+> beacon as due; the first `update()` call then broadcasts an RFCN. The
+> route is held in `_hopsToHome` and `_bestNeighborId`, which
+> `_recomputeRoute()` recomputes after every change of the neighbor table.
+> A route is lost when `_recomputeRoute()` finds no eligible neighbor:
+> `_resetNeighborTable()` then clears the remaining entries, the Hop Count
+> becomes 255, and an NDAT advertising 255 is scheduled. The RFCN of the
+> DATA retry cycle does not clear the neighbor table; `_judgeNextHop()`
+> decides after the RFCN wait whether to keep, switch, or lose the route
+> (see [Section 5](#5-data-transmission-flow)).
 
 ### 2.4 Hop Count
 
@@ -172,7 +184,12 @@ it is from Home, advertised in every NDAT packet.
 > **Reference implementation:** these sentinels are defined as
 > `LHR_HOPS_AS_HOME = 0` and `LHR_HOPS_NO_ROUTE = 255`. The public getter
 > `getHopsToHome()` documents the same three-way range. A Node's own Hop
-> Count is computed as `selected_neighbor.hops_to_home + 1`.
+> Count is computed as `selected_neighbor.hops_to_home + 1`. A Node never
+> holds a Hop Count above 254: `_isAdmissibleNeighbor()` rejects a device
+> whose Hop Count plus one would reach `LHR_HOPS_NO_ROUTE` when it is not
+> yet a known neighbor. The Hop Count 255 is sent once when a route is lost
+> and as the refusal of a DATA packet (see [Section 3.1](#31-data) and
+> [Section 3.3](#33-ndat)).
 
 ### 2.5 TTL (Time to Live)
 
@@ -191,7 +208,8 @@ A single-byte field in DATA and DATA_RES packets, assigned once by the
 originating Node and left unchanged by every relay.
 
 > **Reference implementation:** backed by a per-instance `uint8_t` counter
-> (`_currentSeqNum`, starting at 0), post-incremented on every locally
+> (`_currentSeqNum`, initialized to 0 and not stored, so it starts at 0
+> again after a restart; see §2.9), post-incremented on every locally
 > originated DATA packet. Relayed packets are forwarded via a raw copy of
 > the received buffer, so the Sequence Number byte is never rewritten
 > during relaying — only Sender ID and Receiver ID are.
@@ -202,16 +220,25 @@ Every Node maintains information about neighbors it has directly heard
 from.
 
 > **Reference implementation:** neighbor storage is a fixed-size array of
-> up to `LHR_MAX_NEIGHBORS` entries (default 8; reduce via a project-level
-> `#define` on memory-constrained targets). Each entry tracks Node ID, Hop
-> Count, signal strength, and last-seen time. When full, a newly-heard
-> neighbor displaces the current worst entry (highest Hop Count, then
-> weakest signal) only if it is itself better by the same ordering;
-> otherwise it is not added, surfaced as `LHR_ERR_FULL_NEIGHBORS`. A
-> neighbor is pruned once it has gone unheard for
-> `beaconInterval × LHR_NEIGHBOR_TIMEOUT_BEACONS` (default 3 missed
-> beacons), checked once per beacon cycle, immediately before the periodic
-> beacon is sent.
+> up to `LHR_MAX_NEIGHBORS` entries (default 8; override it with a
+> project-level `#define` before the header is included, for example to
+> save RAM on constrained targets). Each entry (`lhr_neighbor_t`) tracks
+> Node ID, Hop Count, signal strength (RSSI), and last-seen time.
+> `_handleNDAT()` passes every valid NDAT to `_updateNeighbor()`. A device
+> that is not yet in the table is added only if `_isAdmissibleNeighbor()`
+> accepts it (see [Section 4](#4-routing-algorithm)); a known neighbor is
+> always updated, including to Hop Count 255. When the table is full, a
+> newly heard neighbor replaces the current worst entry (highest Hop Count,
+> then weakest signal) only if it is better by the same ordering;
+> otherwise it is not added and `_updateNeighbor()` returns
+> `LHR_ERR_FULL_NEIGHBORS`. `_handleNDAT()` ignores that return value, so
+> the code does not reach the application. A neighbor is pruned once it has
+> gone unheard for `beaconInterval × LHR_NEIGHBOR_TIMEOUT_BEACONS` (default
+> 3 missed beacons; overridable with a compile-time `#define`, no runtime
+> setter). Pruning runs once per beacon cycle, immediately before the
+> periodic beacon is sent (`_pruneStaleNeighbors()`). A Node also removes a
+> neighbor that `_judgeNextHop()` finds silent, and `_resetNeighborTable()`
+> empties the table when the route is lost.
 
 ### 2.8 Packet Lifetime
 
@@ -225,8 +252,13 @@ Source ID and Sequence Number.
 
 > **Reference implementation:** a ring buffer of `LHR_SEEN_CACHE_SIZE`
 > (default 8) most-recently-seen (Source ID, Sequence Number) pairs;
-> entries are overwritten in circular order once full, described as
-> "sufficient to cover typical retry bursts."
+> entries are overwritten in circular order once full. The source comment
+> regards 8 entries as adequate for typical retry bursts and recommends a
+> larger value if many senders are expected to produce overlapping retries.
+> The cache is cleared by the setup methods and has no time component. A
+> pair is recorded by `_isDuplicateData()` the first time it is seen; a
+> packet that is refused or discarded while the Node is busy never reaches
+> that check and is not recorded.
 
 ### 2.10 Encryption Mode
 
@@ -235,16 +267,20 @@ unencrypted (§3.1-3.4) or Encrypted (§3.5) wire layout. When enabled, all
 devices share a single 128-bit AES Pre-Shared Key (PSK).
 
 > **Reference implementation:** encryption support is gated at compile
-> time by `LHR_ENCRYPTION_SUPPORTED` (1 on ESP32/RP2040 targets, which
-> provide the non-volatile storage the Nonce Counter requires; 0 elsewhere,
+> time by `LHR_ENCRYPTION_SUPPORTED` (1 on ESP32, RP2040, and nRF52 targets
+> with an Adafruit-based core, which provide the non-volatile storage the
+> Nonce Counter requires; 0 elsewhere,
 > e.g. classic AVR — the entire encryption code path, including
 > `setEncryptionKey()`/`enableEncryption()`/`isEncryptionEnabled()`, is
 > compiled out on unsupported targets). The PSK is set via
 > `setEncryptionKey(const uint8_t* key, size_t len)`, which requires
 > exactly `LHR_AES_KEY_LEN` (16) bytes and only stores the key
-> (`LHR_ERR_INVALID_KEY_LEN` otherwise) — it does not itself enable
-> encryption. `enableEncryption(true)` activates it but fails with
-> `LHR_ERR_NO_KEY_SET` if no key has been set yet; `enableEncryption(false)`
+> (`LHR_ERR_INVALID_KEY_LEN` for any other length, `LHR_ERR_ARGS` for a
+> null pointer) — it does not itself enable encryption.
+> `enableEncryption(true)` activates it but fails with `LHR_ERR_NO_KEY_SET`
+> if no key has been set yet, and with `LHR_ERR_STORE_NOT_INIT` or
+> `LHR_ERR_STORE_WRITE_FAIL` if the Nonce Counter storage cannot be opened
+> or written. It may be called repeatedly. `enableEncryption(false)`
 > always succeeds. Current state is queryable via `isEncryptionEnabled()`.
 
 ### 2.11 Nonce
@@ -264,9 +300,12 @@ monotonic counter, per `PROTOCOL.md` §2.11.
 > counter reaches the currently reserved boundary, a further 100 are
 > reserved and written. This bounds flash wear to one write per 100
 > packets, at the cost of skipping up to 100 counter values on an
-> ungraceful restart. Storage backend is `Preferences`/NVS on ESP32 and an
-> `EEPROM`-emulation on RP2040/Pico, both implemented in
-> `LHR_EncryptionStore.cpp`.
+> ungraceful restart. Storage backend is `Preferences`/NVS on ESP32, an
+> `EEPROM` emulation on RP2040/Pico, and `InternalFS` (LittleFS) on nRF52
+> with an Adafruit-based core, all implemented in
+> `LHR_EncryptionStore.cpp`. On ESP32 the storage is opened only once per
+> program run. Every call of `enableEncryption(true)` reloads the stored
+> counter, which skips up to 100 values.
 >
 > The Nonce Counter High-Byte Search Bound referenced in `PROTOCOL.md`
 > §2.11 is fixed at compile time to
@@ -275,11 +314,15 @@ monotonic counter, per `PROTOCOL.md` §2.11.
 > agrees on the bound automatically; interoperating with a
 > differently-configured implementation would require changing this
 > constant and recompiling. `LHR_NONCE_COUNTER_MAX` is derived from it:
-> `((LHR_NONCE_UPPER_BYTE_MAX_ATTEMPTS − 1) << 24) | 0x00FFFFFF`. Once the
-> Nonce Counter would exceed this value, further encryption attempts fail
-> with `LHR_ERR_NONCE_EXHAUSTED` (surfaced from `sendData()`,
-> `_sendNDAT()`, `_sendRFCN()`, or `_sendDATARES()` as applicable) rather
-> than transmitting.
+> `((LHR_NONCE_UPPER_BYTE_MAX_ATTEMPTS − 1) << 24) | 0x00FFFFFF`. `_nextNonceCounter()` fails with
+> `LHR_ERR_NONCE_EXHAUSTED` once the counter comes within
+> `LHR_NONCE_BATCH_SIZE` of this value
+> (`counter + LHR_NONCE_BATCH_SIZE >= LHR_NONCE_COUNTER_MAX`), so the last
+> 100 values are never used. The error is returned by the packet builders,
+> and the packet is not transmitted. `sendData()` does not return it,
+> because the packet is encrypted when it is transmitted. The error is
+> visible only in debug output, except that `update()` returns
+> `LHR_UPDATE_TX_ERROR` when a scheduled NDAT could not be built.
 
 ---
 
@@ -353,6 +396,24 @@ Home, potentially across multiple relayed hops.
 > DATA packet is still dropped outright while busy, as above. A second
 > `sendData()` call while this extra slot is already occupied still
 > returns `LHR_ERR_BUSY`.
+>
+> **Reference implementation — reception order:** `_checkLoraData()` drops
+> every DATA packet at once, without any reply, while `_waitingForDataRes`
+> is set. Otherwise `_handleDATA()` proceeds as follows: (1) a packet whose
+> Receiver ID is not this Node's is discarded (in Encrypted Mode only after
+> decryption); (2) if the Node is not Home and `_hopsToHome` is
+> `LHR_HOPS_NO_ROUTE`, `_sendNdatNack()` is called and the packet is
+> dropped, with no DATA_RES, no duplicate-cache entry and no custody; (3)
+> `_sendDATARES()` confirms the hop; (4) `_isDuplicateData()` checks for a
+> duplicate; (5) Home delivers the payload to the callback, any other Node
+> applies the TTL rule and queues the packet for forwarding.
+>
+> `_sendNdatNack()` builds an ordinary NDAT with the current Hop Count (255)
+> and transmits it immediately: without the NDAT random delay, without the
+> minimum spacing, and without touching `_ndatPending` or
+> `_lastAdvertisedHops`. Like `_sendDATARES()`, it is not retried if the
+> transmission fails, for example because the channel is busy. If a
+> forwarded packet has no next hop at the time of transmission,m
 
 **Field meanings, reception, and forwarding behavior:** as specified in
 `PROTOCOL.md` §3.1 — unchanged here, since this behavior is part of the
@@ -384,8 +445,9 @@ packet. Hop-by-hop, not end-to-end.
 > `LHR_DATARES_OFFSET_TYPE=1`, `LHR_DATARES_OFFSET_SENDER=2`,
 > `LHR_DATARES_OFFSET_RECEIVER=6`, `LHR_DATARES_OFFSET_SEQ_NUM=10`; total
 > length `LHR_DATA_RES_LEN = LHR_DATARES_OFFSET_SEQ_NUM + 1` (11 bytes). A
-> DATA_RES is transmitted for every validly-addressed DATA reception,
-> before any duplicate or TTL check — including for a packet that turns
+> DATA_RES is transmitted for every validly-addressed DATA reception that
+> is neither refused nor dropped as busy (see §3.1), before any duplicate or
+> TTL check — including for a packet that turns
 > out to be a duplicate, or one that will be dropped for TTL exhaustion, so
 > that a lost prior acknowledgment can still be resolved by the sender's
 > retry. A confirmed match is surfaced as `LHR_UPDATE_TX_DATA_CONFIRMED`.
@@ -413,13 +475,33 @@ in hops, to Home.
 > `LHR_NDAT_LEN = LHR_NDAT_OFFSET_HOPS + 1` (7 bytes). The default periodic
 > beacon interval is `LHR_DEFAULT_BEACON_INTERVAL_MS = 60000`, configurable
 > via `setBeaconInterval()`. Reactive advertisements (triggered by a Hop
-> Count change) are additionally rate-limited to at most once per 1000 ms
-> (a fixed internal value with no corresponding public setter), and are
-> further suppressed while a neighbor table is empty or while a DATA
-> retry cycle is active, to avoid interfering with it. Transmission of a
-> scheduled NDAT (periodic, reactive, or in reply to RFCN) is preceded by a
-> random 0–500 ms jitter delay, to reduce collision probability when
-> multiple neighbors respond to the same trigger simultaneously.
+> Count change) are scheduled by `_sendNdatIfNeeded()` only if the Hop Count
+> differs from `_lastAdvertisedHops`. They are limited to one per
+> `_minTriggeredUpdateGapMs` (default
+> `LHR_DEFAULT_MIN_TRIGGERED_NDAT_GAP_MS` = 1000 ms; no public setter), and
+> they are not scheduled while a DATA retry cycle is active. The one
+> exception is the Hop Count 255 advertisement of a lost route, which is
+> postponed until the gap has passed instead of being dropped. A scheduled
+> NDAT (periodic, reactive, or in reply to RFCN) is preceded by a random
+> delay of 0 to `LHR_NDAT_JITTER_MAX_MS` (500 ms), to reduce collision
+> probability when multiple neighbors respond to the same trigger
+> simultaneously. While `_waitingForDataRes` is set, `update()` sends a
+> pending NDAT only if the Node has no route; with a route, the NDAT stays
+> pending until the retry cycle ends, and the periodic beacon is postponed
+> in the same way.
+>
+> If an NDAT transmission fails, `_rescheduleNdat()` keeps the NDAT pending
+> and tries again after a new random delay plus a backoff that depends on
+> the reason: `LHR_NDAT_BUSY_BACKOFF_MS` (500 ms) for a busy channel,
+> `LHR_NDAT_ERROR_BACKOFF_MS` (1000 ms) for a radio error, and the rest of
+> the duty-cycle window when the duty cycle is exhausted. A radio that is
+> still busy with an earlier transmission and a duty-cycle wait do not count
+> as failures. After `LHR_NDAT_MAX_ATTEMPTS` (5) counted failures the NDAT
+> is dropped. A dropped Hop Count 255 advertisement is sent again only when
+> another NDAT is scheduled (a route change or a received RFCN), and until
+> it has been transmitted no hold-down starts (see
+> [Section 4](#4-routing-algorithm)). `_sendPendingNdat()` skips an NDAT if
+> the Node has no route and has already advertised 255.
 
 ---
 
@@ -440,14 +522,16 @@ in hops, to Home.
 > RFCN is transmitted immediately, without the jitter delay used for NDAT,
 > since it is a request rather than an advertisement that multiple Nodes
 > might answer in unison. A Node that already has an NDAT response pending
-> ignores a newly received RFCN rather than queuing a second response. The
-> same applies, for a different reason, when the receiving Node has no
-> current route to Home (`_hopsToHome == LHR_HOPS_NO_ROUTE`): no NDAT is
-> transmitted in reply. `_handleRFCN()` still schedules the response
-> unconditionally (subject only to the already-pending check above); the
-> route check happens later, at the point of actual transmission in
-> `update()`'s NDAT-jitter dispatch, which silently drops the send if the
-> Node is still routeless once its jitter delay elapses.
+> ignores a newly received RFCN rather than queuing a second response.
+> `_handleRFCN()` otherwise schedules the response, and the route check
+> happens at transmission: `_sendPendingNdat()` skips the NDAT when the Node
+> has no route and has already advertised 255 (`_hopsToHome` and
+> `_lastAdvertisedHops` both equal `LHR_HOPS_NO_ROUTE`). A Node that has
+> just lost its route and has not yet advertised 255 therefore answers with
+> the NDAT advertising 255. The reference implementation sends an RFCN on
+> the first `update()` call after setup, as the periodic beacon of a Node
+> without a route, once per DATA retry cycle after the resend delay has
+> elapsed twice, and when the hold-down window ends.
 
 **Behavior on receipt:** as specified in `PROTOCOL.md` §3.4 — normative,
 unchanged.
@@ -467,10 +551,14 @@ per-hop decrypt-then-re-encrypt for DATA.
 > `#if LHR_ENCRYPTION_SUPPORTED`. AES-128-CCM itself (`_ccmEncrypt`/
 > `_ccmDecrypt`) is a thin wrapper around `aes128_ccm_encrypt()`/
 > `aes128_ccm_decrypt()`, implemented by a vendored third-party backend —
-> see [Appendix F](#17-appendix-f--encryption-backend).
+> see [Appendix F](#17-appendix-f--encryption-backend). The missing high
+> byte of the Wire Nonce Counter is recovered by
+> `_ccmDecryptTryUpperByte()`, which tries the candidate values `0` to
+> `LHR_NONCE_UPPER_BYTE_MAX_ATTEMPTS − 1` in ascending order. The refusal
+> of §3.1 is an ordinary Encrypted NDAT.
 >
-> A relayed DATA packet is fully decrypted (in `_handleDATA()`) before any
-> TTL/duplicate/forwarding logic runs — reusing the same plaintext-layout
+> A relayed DATA packet is fully decrypted (in `_handleDATA()`) before the
+> Receiver ID comparison and any TTL/duplicate/forwarding logic runs — reusing the same plaintext-layout
 > code path as unencrypted DATA, by normalizing into a local buffer at the
 > unencrypted offsets (§3.1) rather than duplicating that logic for the
 > encrypted layout. On forwarding, `_forwardDataPacket()` always
@@ -588,14 +676,41 @@ Routing in Lighthouse Reckoning is a distance-vector algorithm using hop
 count as its primary metric, with signal strength as a tiebreaker, as
 specified in `PROTOCOL.md` §4.
 
-> **Reference implementation:** best and second-best neighbor are
-> recomputed in a single pass after every neighbor-table change (new
-> neighbor, refreshed neighbor, eviction, or pruning). Ordering: lower Hop
-> Count wins; when tied, higher (stronger) RSSI wins. The second-best
-> candidate falls back to the best candidate's own ID when only one usable
-> neighbor is known, so that loop-avoidance logic (see
-> [Section 5](#5-data-transmission-flow)) always has a usable fallback
-> value even without a genuine second neighbor.
+> **Reference implementation:** `_recomputeRoute()` runs after every change
+> of the neighbor table (new neighbor, refreshed neighbor, eviction,
+> pruning, removal of a silent next hop) and calls `_findBestNeighbor()`,
+> which selects the best and second-best neighbor in a single pass.
+> Candidates are neighbors with a Hop Count below 255 that is also strictly
+> smaller than the Node's own current `_hopsToHome` (the second condition is
+> skipped while the Node has no route). Ordering: lower Hop Count wins; when
+> tied, higher (stronger) RSSI wins. The second-best candidate must be
+> strictly closer than the Node's resulting Hop Count, which makes it a
+> neighbor with the same Hop Count as the best; otherwise, and when only one
+> usable neighbor is known, it falls back to the best candidate's own ID, so
+> that the loop-avoidance logic (see
+> [Section 5](#5-data-transmission-flow)) always has a usable value. If no
+> candidate remains, `_resetNeighborTable()` clears the table, `_hopsToHome`
+> becomes 255, and `_sendNdatIfNeeded()` schedules the advertisement of
+> Hop Count 255.
+>
+> Admission is implemented by `_isAdmissibleNeighbor()`; a known neighbor is
+> always updated. For a device that is not yet known: (1) a Hop Count whose
+> successor would reach 255 is rejected; (2) with a route, only
+> `hops < _hopsToHome` is accepted; (3) without a route, the device is
+> accepted unless a restriction applies: while the advertisement of 255 is
+> still pending (`_ndatPending && _lastAdvertisedHops != 255`), only
+> `hops <= _lastAdvertisedHops`; during the hold-down window, only
+> `hops <= _holdDownHops`.
+>
+> The hold-down state (`_holdDownHops`, `_holdDownUntilMs`,
+> `_holdDownActive`) is captured by `_ndatDone(true)` when the 255
+> advertisement has been transmitted. The window is `_holdDownWindowMs()`,
+> which is `2 × _dataResendDelayMs` (10 s with the default resend delay); it
+> is derived from the resend delay and has no setter of its own. When it
+> ends and the Node still has no route, `update()` clears `_holdDownActive`
+> and marks a beacon as due, which sends an RFCN at once.
+> `getNextUpdateInMs()` includes the end of the window, and `_reset()`
+> clears the state, so a restart loses the hold-down.
 
 ---
 
@@ -636,20 +751,38 @@ sequenceDiagram
 > `LHR_DEFAULT_RESEND_DELAY_MS = 5000`; default RFCN wait
 > `LHR_DEFAULT_RFCN_WAIT_MS = 5000`; default max retry cycles
 > `LHR_DEFAULT_MAX_LOCAL_RETRIES = 3`. With defaults, one full cycle
-> (transmit → resend at 5 s → escalate to RFCN at 10 s → cycle reset at
-> 15 s) takes about 15 seconds; a packet is dropped after 3 such cycles —
-> roughly 45 seconds by default, across up to 6 physical DATA transmissions
-> and 3 RFCN broadcasts. A resend is surfaced as `LHR_UPDATE_TX_RESEND`;
-> a confirmed hop as `LHR_UPDATE_TX_DATA_CONFIRMED`; exhausting all cycles
-> as `LHR_UPDATE_TX_DATA_FAILED`. The processing function
-> (`update()`) documents its own per-call priority order as: (1) in-flight
-> transmit completion/watchdog, (2) incoming packet dispatch, (3) the DATA_RES retry/confirmation state machine, (4) any due NDAT jitter
-> transmission, (5) the periodic beacon — periodic and reactive beacons are
-> skipped for a call in which step (3) is active, so an outstanding DATA
-> confirmation is not interrupted by routine advertisement traffic. A
-> beacon already due at the start of a call remains due and is
-> re-evaluated on the next call once step (3) is no longer active, rather
-> than being silently dropped.
+> (transmit → resend at 5 s → RFCN at 10 s → next-hop evaluation and cycle
+> reset at 15 s) takes about 15 seconds; a packet is dropped after 3 such
+> cycles — roughly 45 seconds by default, across up to 6 physical DATA
+> transmissions and 3 RFCN broadcasts. A confirmed hop is surfaced as
+> `LHR_UPDATE_TX_DATA_CONFIRMED`, exhausting all cycles as
+> `LHR_UPDATE_TX_DATA_FAILED`. `update()` returns `LHR_UPDATE_TX_RESEND`
+> whenever the retry state machine has started a transmission (initial
+> send, resend, or RFCN).
+>
+> The next-hop evaluation is `_judgeNextHop()`. It runs after the RFCN wait,
+> and only if the RFCN was actually transmitted and a next hop exists. The
+> next hop counts as reachable if its last-seen time is newer than the start
+> of the cycle, which any NDAT from it updates; an NDAT that makes it
+> ineligible has already ended its selection (see
+> [Section 4](#4-routing-algorithm)). A silent next hop is removed and
+> `_recomputeRoute()` selects the alternative, if any. Without an
+> alternative the Node keeps the silent next hop until the last cycle, after
+> which `_resetNeighborTable()` and the advertisement of 255 follow. While
+> `_waitingForDataRes` is set, `update()` sends neither scheduled NDATs
+> (except the advertisement of 255 for a lost route) nor the periodic
+> beacon, because the Node must not transmit while it waits for its
+> DATA_RES. A neighbor that is itself waiting therefore sends no NDAT and
+> can be judged silent.
+>
+> The processing function (`update()`) documents its per-call order as: (1)
+> in-flight transmit completion and watchdog; (2) incoming packet dispatch;
+> (3) the DATA_RES retry/confirmation state machine; (4) a due NDAT, after
+> its random delay, sent only if the Node is not waiting for a DATA_RES or
+> has no route; (5) the end of the hold-down window; (6) the periodic
+> beacon, sent only if the Node is not waiting for a DATA_RES. A beacon that
+> is due remains due and is re-evaluated on the next call, rather than
+> being silently dropped.
 
 ---
 
@@ -678,13 +811,15 @@ As specified in `PROTOCOL.md` §7.
 > **Reference implementation:** several of these conditions are surfaced
 > directly as distinct result codes: `LHR_ERR_NO_ROUTE` (no neighbor known
 > yet), `LHR_ERR_BUSY` (a DATA_RES is already outstanding), `LHR_ERR_ZERO_TTL`
-> (TTL is zero, can't send), `LHR_ERR_FULL_NEIGHBORS`,
-> `LHR_ERR_DUTY_CYCLE_EXHAUSTED`, and, at the radio-transmission level,
+> (TTL is zero, can't send), `LHR_ERR_DUTY_CYCLE_EXHAUSTED`, and, at the radio-transmission level,
 > `LHR_TX_CHANNEL_BUSY` (channel activity detected before transmit, via
 > Channel Activity Detection / CAD) and `LHR_TX_DUTY_CYCLE`. A channel-busy
-> transmit attempt is abandoned for that attempt with no dedicated
-> backoff — the comment in the source notes "existing retry timers will
-> naturally try again later." See
+> transmit attempt is abandoned for that attempt. DATA, RFCN, DATA_RES, and
+> the refusal NDAT are not retried by themselves; the DATA retry timers and
+> the next beacon provide the next attempt. A scheduled NDAT is retried by
+> `_rescheduleNdat()` (see [Section 3.3](#33-ndat)). A refusal is not
+> reported to the application on the refusing Node; a packet dropped after
+> the retry cycles is reported by `LHR_UPDATE_TX_DATA_FAILED`. See
 > [Appendix A](#12-appendix-a--result-and-error-code-reference) for the
 > full list.
 
@@ -703,12 +838,14 @@ protocol itself.
 > | Resend delay | 5,000 ms | `LHR_DEFAULT_RESEND_DELAY_MS`, via `setRetryDelays()` |
 > | RFCN reply wait | 5,000 ms | `LHR_DEFAULT_RFCN_WAIT_MS`, via `setRetryDelays()` |
 > | Max local retries | 3 | `LHR_DEFAULT_MAX_LOCAL_RETRIES`, via `setMaxLocalRetries()` |
-> | Reactive-advertisement spacing | 1,000 ms | fixed internal value, no public setter |
-> | Neighbor staleness | 3 missed beacons | `LHR_NEIGHBOR_TIMEOUT_BEACONS`, no public setter |
+> | Reactive-advertisement spacing | 1,000 ms | `LHR_DEFAULT_MIN_TRIGGERED_NDAT_GAP_MS`, no public setter |
+> | Neighbor staleness | 3 missed beacons | `LHR_NEIGHBOR_TIMEOUT_BEACONS`, compile-time `#define`, no runtime setter |
+> | Hold-down window | 10,000 ms | `2 × _dataResendDelayMs` (`_holdDownWindowMs()`), derived, no setter |
 > | TX watchdog | 10,000 ms | fixed default, via `setTxWatchdogTimeout()` |
-> | Duty cycle window | 3,600,000 ms (1 h) | `LHR_DUTY_CYCLE_WINDOW_MS` |
+> | Duty cycle window | 3,600,000 ms (1 h) | `LHR_DUTY_CYCLE_WINDOW_MS`, compile-time `#define` |
 > | Duty cycle budget | 1.0 % (EU868 g1), disabled by default | `LHR_DEFAULT_DUTY_CYCLE_PERCENT`, via `toggleDutyCycleLimit()` / `setDutyCycleLimit()` |
-> | NDAT jitter | random 0–500 ms | fixed range, not separately configurable |
+> | NDAT jitter | random 0–500 ms | `LHR_NDAT_JITTER_MAX_MS`, not separately configurable |
+> | NDAT retry | 5 attempts; +500 ms (channel busy), +1,000 ms (radio error) | `LHR_NDAT_MAX_ATTEMPTS`, `LHR_NDAT_BUSY_BACKOFF_MS`, `LHR_NDAT_ERROR_BACKOFF_MS` |
 >
 > Duty cycle limiting itself is off by default and must be explicitly
 > enabled. The duty-cycle window is a simple periodic reset (usage returns
@@ -721,11 +858,14 @@ protocol itself.
 > derived from the parameters above plus any pending IRQ or in-flight
 > transmission — the minimum time until the next state-machine event that
 > requires an `update()` call. It returns `0` whenever immediate action is
-> required (e.g. a pending radio IRQ, an already-due beacon, or an
-> own-data packet in `_resetDataResState()`'s initial-send state). This
-> does not account for any application-level send interval — callers
-> combining it with their own periodic send timer should take the minimum
-> of both, as shown in the `SleepyNode` examples.
+> required (e.g. a pending radio IRQ, an already-due beacon, or a DATA
+> packet that is queued but not yet transmitted). While a DATA_RES is
+> awaited, it also accounts for a pending NDAT advertising 255, and without
+> a route it includes the end of the hold-down window. It returns
+> `LHR_NEXT_UPDATE_UNKNOWN` (`0xFFFFFFFF`) when the role is not configured
+> or nothing is scheduled. This does not account for any application-level
+> send interval — callers combining it with their own periodic send timer
+> should take the minimum of both, as shown in the `SleepyNode` examples.
 
 ---
 
@@ -750,6 +890,10 @@ distribution/rotation mechanism).
 > unencrypted until a user explicitly opts in — and, per `PROTOCOL.md`
 > §9.3/§10, must do so identically and with the identical key on every
 > device in the network.
+>
+> The receive callback registered with `onDataReceived()` is invoked from
+> inside `update()` while the library's internal lock is held. It should
+> return quickly and must not call `update()` itself.
 
 ---
 
@@ -759,8 +903,10 @@ As specified in PROTOCOL.md §10 (packet format 1.1.0 extends 1.0.0 with optiona
 
 > **Reference implementation:** library version is tracked separately from
 > the packet format version, via `LHR_VERSION_MAJOR`/`MINOR`/`PATCH`
-> (currently 1.3.0) and exposed at runtime through `library_version()` and
-> `getVersionString()`. An experimental per-hop metadata extension exists
+> (1.4.0 for the release described here) and exposed at runtime through
+> `library_version()` and `getVersionString()`. The release changes routing
+> behavior only; packet formats and the wire format version are unchanged.
+> An experimental per-hop metadata extension exists
 > alongside the stable packet formats — see
 > [Appendix E](#16-appendix-e--testing-and-debug-features).
 
@@ -803,7 +949,7 @@ Total fixed length: 11 bytes.
 | 0 | 1 | Magic | 8-bit unsigned integer | N/A (1 byte) | Fixed value `0xA4`. |
 | 1 | 1 | Type | 8-bit unsigned integer | N/A (1 byte) | Fixed value `0xE1`. |
 | 2 | 4 | Sender ID | 32-bit unsigned integer | Big-endian | Node ID of the advertising device. |
-| 6 | 1 | Hops | 8-bit unsigned integer | N/A (1 byte) | `0` = Home; `1`–`254` = hop distance; `255` = no route. |
+| 6 | 1 | Hops | 8-bit unsigned integer | N/A (1 byte) | `0` = Home; `1`–`254` = hop distance; `255` = no route (also sent as the refusal of a DATA packet and once when a route is lost). |
 
 Total fixed length: 7 bytes.
 
@@ -878,7 +1024,7 @@ Total fixed length: 18 bytes.
 |---|---|---|
 | Node ID | `0x00000000` | Reserved. Never assigned to a real device. |
 | Hops | `0` | The advertising device is Home. |
-| Hops | `255` | No usable route to Home. MUST NOT be selected as a next hop. |
+| Hops | `255` | No usable route to Home. MUST NOT be selected as a next hop. Also sent as the refusal of a DATA packet and once when a route is lost. |
 
 ---
 
@@ -895,9 +1041,9 @@ reference implementation's own API-level status and error reporting.
 | `LHR_ERR_TOO_LONG` | 1 | Payload exceeds the maximum payload size. |
 | `LHR_ERR_NO_ROUTE` | 2 | No neighbor known yet. |
 | `LHR_ERR_BUSY` | 3 | Waiting for DATA_RES; cannot send now. |
-| `LHR_ERR_ARGS` | 4 | Null pointer or zero length passed. |
-| `LHR_ERR_EXTERNAL` | 5 | External error (e.g. radio send failed). |
-| `LHR_ERR_FULL_NEIGHBORS` | 6 | Neighbor table is full; new neighbor is not better than the worst entry. |
+| `LHR_ERR_ARGS` | 4 | Null pointer or zero length passed (including a null key in `setEncryptionKey()`). |
+| `LHR_ERR_EXTERNAL` | 5 | Reserved; not used by the reference implementation. |
+| `LHR_ERR_FULL_NEIGHBORS` | 6 | Neighbor table is full; new neighbor is not better than the worst entry. Returned by an internal function only; not visible to the application. |
 | `LHR_ERR_RADIO_NOT_INIT` | 7 | Radio not initialized. |
 | `LHR_ERR_ZERO_TTL` | 8 | TTL is zero; cannot send packet. |
 | `LHR_ERR_WRONG_ROLE` | 9 | Operation not supported by the current node role (e.g. Home calling `sendData()`). |
@@ -908,7 +1054,7 @@ reference implementation's own API-level status and error reporting.
 | `LHR_ERR_ENCRYPT_FAIL` | 14 | Underlying AES-128-CCM encrypt operation failed. |
 | `LHR_ERR_DECRYPT_FAIL` | 15 | Underlying AES-128-CCM decrypt operation failed. |
 | `LHR_ERR_AUTH_FAIL` | 16 | MIC verification failed — packet tampered with or wrong key. |
-| `LHR_ERR_NONCE_EXHAUSTED` | 17 | Nonce Counter reached `LHR_NONCE_COUNTER_MAX`. |
+| `LHR_ERR_NONCE_EXHAUSTED` | 17 | Nonce Counter within `LHR_NONCE_BATCH_SIZE` of `LHR_NONCE_COUNTER_MAX`; the packet is not built. Logged only. |
 | `LHR_ERR_STORE_NOT_INIT` | 18 | Nonce-counter storage backend was not opened before use. |
 | `LHR_ERR_STORE_WRITE_FAIL` | 19 | NVS/EEPROM write for the Nonce Counter failed. |
 | `LHR_ERR_STORE_READ_FAIL` | 20 | NVS/EEPROM read for the Nonce Counter failed. |
@@ -928,16 +1074,16 @@ reference implementation's own API-level status and error reporting.
 | Symbol | Value | Meaning |
 |---|---|---|
 | `LHR_UPDATE_IDLE` | 0 | Nothing happened. |
-| `LHR_UPDATE_RX_DATA` | 1 | DATA packet received. |
+| `LHR_UPDATE_RX_DATA` | 1 | DATA packet received (processed or refused). |
 | `LHR_UPDATE_RX_NDAT` | 2 | NDAT packet received; neighbor table updated. |
-| `LHR_UPDATE_RX_RFCN` | 3 | RFCN received; NDAT sent in response. |
+| `LHR_UPDATE_RX_RFCN` | 3 | RFCN received; NDAT response scheduled. |
 | `LHR_UPDATE_RX_DATARES` | 4 | DATA_RES received but did not confirm the outstanding transmission (not addressed to this Node, or wrong Sequence Number). |
 | `LHR_UPDATE_RX_ERROR` | 5 | External error (e.g. radio receive failed). |
-| `LHR_UPDATE_TX_COMPLETE` | 6 | DATA packet successfully sent. |
-| `LHR_UPDATE_TX_BEACON_SCHEDULED` | 7 | Beacon scheduled for later transmission. |
+| `LHR_UPDATE_TX_COMPLETE` | 6 | A transmission finished and the radio is back in receive mode. Reported by a later `update()` call than the one that started it. |
+| `LHR_UPDATE_TX_BEACON_SCHEDULED` | 7 | Unused by the reference implementation. |
 | `LHR_UPDATE_TX_BEACON_SEND` | 8 | Beacon sent (NDAT or RFCN). |
-| `LHR_UPDATE_TX_RESEND` | 9 | Packet resent after timeout. |
-| `LHR_UPDATE_TX_NDAT` | 10 | NDAT sent after receiving RFCN. |
+| `LHR_UPDATE_TX_RESEND` | 9 | The retry state machine started a transmission (initial send, resend, or RFCN). |
+| `LHR_UPDATE_TX_NDAT` | 10 | A scheduled NDAT was sent (reply to RFCN, reactive, or route-lost). The periodic beacon is reported as `LHR_UPDATE_TX_BEACON_SEND` instead. |
 | `LHR_UPDATE_TX_ERROR` | 11 | Radio reported a transmit failure. |
 | `LHR_UPDATE_NOT_CONFIGURED` | 12 | Setup was not completed before use. |
 | `LHR_UPDATE_TX_DATA_CONFIRMED` | 13 | DATA_RES matched pending ack — hop confirmed. |
@@ -974,15 +1120,19 @@ All values below are configurable defaults in the reference implementation
 | `LHR_DEFAULT_RFCN_WAIT_MS` | 5,000 ms | `setRetryDelays()` | Time to wait for NDAT replies after sending RFCN. |
 | `LHR_DEFAULT_MAX_LOCAL_RETRIES` | 3 | `setMaxLocalRetries()` | Maximum DATA_RES retry cycles before dropping a packet. |
 | `TX watchdog timeout` | 10,000 ms | `setTxWatchdogTimeout()` | Force-recovers a transmit stuck in progress (e.g. a missed radio interrupt). |
-| `Reactive-advertisement spacing` | 1,000 ms | *(none)* | Minimum gap between event-triggered NDAT advertisements. |
-| `LHR_NEIGHBOR_TIMEOUT_BEACONS` | 3 | *(none)* | Missed beacon intervals before a neighbor is pruned. |
-| `LHR_MAX_NEIGHBORS` | 50 | *(compile-time `#define`)* | Neighbor table capacity. |
+| `LHR_DEFAULT_MIN_TRIGGERED_NDAT_GAP_MS` | 1,000 ms | *(none)* | Minimum gap between event-triggered NDAT advertisements. |
+| `LHR_NEIGHBOR_TIMEOUT_BEACONS` | 3 | *(compile-time `#define`, overridable)* | Missed beacon intervals before a neighbor is pruned. |
+| `LHR_MAX_NEIGHBORS` | 8 | *(compile-time `#define`, overridable)* | Neighbor table capacity. |
 | `LHR_SEEN_CACHE_SIZE` | 8 | *(none)* | Size of the recently-seen-packet history for duplicate detection. |
-| `LHR_DUTY_CYCLE_WINDOW_MS` | 3,600,000 ms (1 h) | *(none)* | Duty-cycle accounting window; periodic reset, not sliding. |
+| `LHR_DUTY_CYCLE_WINDOW_MS` | 3,600,000 ms (1 h) | *(compile-time `#define`, overridable)* | Duty-cycle accounting window; periodic reset, not sliding. |
 | `LHR_DEFAULT_DUTY_CYCLE_PERCENT` | 1.0 % (EU868 g1), limiting off by default | `toggleDutyCycleLimit()` / `setDutyCycleLimit()` / `setDutyCycleLimitMs()` | Duty-cycle budget once enabled. Region-specific. |
 | `LORA_PHY_MAX_PACKET_SIZE` | 255 bytes | *(compile-time `#define`)* | Assumed physical-layer maximum packet size. |
 | `LHR_MAX_PAYLOAD` | 239 bytes | *(derived)* | `LORA_PHY_MAX_PACKET_SIZE` − 16-byte DATA header. |
-| `NDAT jitter range` | 0–500 ms | *(none)* | Random pre-transmit delay applied to scheduled NDAT sends. |
+| `LHR_NDAT_JITTER_MAX_MS` | 500 ms | *(none)* | Upper bound of the random pre-transmit delay applied to scheduled NDAT sends. |
+| `LHR_NDAT_MAX_ATTEMPTS` | 5 | *(none)* | Counted failed transmissions before a scheduled NDAT is dropped. |
+| `LHR_NDAT_BUSY_BACKOFF_MS` | 500 ms | *(none)* | Extra delay after a busy channel. |
+| `LHR_NDAT_ERROR_BACKOFF_MS` | 1,000 ms | *(none)* | Extra delay after a radio error. |
+| `Hold-down window` | 10,000 ms | *(none)* | `2 × resend delay`, derived (`_holdDownWindowMs()`). |
 | `LHR_AES_KEY_LEN` | 16 bytes | *(fixed)* | Required PSK length for `setEncryptionKey()`. |
 | `LHR_MIC_LEN` | 4 bytes | *(fixed)* | AES-128-CCM authentication tag length. |
 | `LHR_NONCE_LEN` | 8 bytes | *(fixed)* | Full Nonce length (device ID + counter). |
@@ -1011,6 +1161,7 @@ Separate from the runtime defaults above, `LHR_RamConfig.h` offers compile-time 
 | `LHR_HOPS_AS_HOME` | 0 | Hop count assigned when a device starts as Home. |
 | `LHR_HOPS_NO_ROUTE` | 255 | Hop count meaning "no route." |
 | `LHR_HOPS_AS_RELAY_INIT` | 255 (= `LHR_HOPS_NO_ROUTE`) | Initial hop count of a Node/relay before any route is learned. |
+| `LHR_NEXT_UPDATE_UNKNOWN` | `0xFFFFFFFF` | Returned by `getNextUpdateInMs()` when no wake-up time is known (role not configured or nothing scheduled). |
 | `LHR_RSSI_UNKNOWN` | −999.0 | Sentinel for "no RSSI reading available." Local/diagnostic use; not a wire-format field. |
 
 ---
@@ -1029,7 +1180,7 @@ typedef void (*LHR_DataReceivedCallback)(uint8_t* buf, size_t len);
 | `static int library_version(int& major, int& minor, int& patch)` | Library version as separate integers. Always returns 0. |
 | `static const char* getVersionString()` | Library version as a string (e.g. `"1.1.0"`). |
 | `lhr_init_result_t beginAsHome(PhysicalLayer* radio, uint32_t deviceId)` | Initializes this device as Home. Resets all internal state. |
-| `lhr_init_result_t beginAsNode(PhysicalLayer* radio, uint32_t deviceId)` | Initializes this device as a Sensor/Relay Node. Resets all internal state and immediately broadcasts RFCN. |
+| `lhr_init_result_t beginAsNode(PhysicalLayer* radio, uint32_t deviceId)` | Initializes this device as a Sensor/Relay Node. Resets all internal state and marks a beacon as due; the first `update()` call broadcasts an RFCN. |
 | `void setTTL(uint8_t ttl)` | Sets the default TTL for outgoing DATA packets. |
 | `void setRetryDelays(unsigned long resendDelayMs, unsigned long rfcnWaitMs)` | Configures the DATA/DATA_RES retry cycle timing. |
 | `void setBeaconInterval(unsigned long intervalMs)` | Sets the periodic NDAT/RFCN beacon interval. |
@@ -1051,12 +1202,12 @@ typedef void (*LHR_DataReceivedCallback)(uint8_t* buf, size_t len);
 | `uint8_t getNeighborCount() const` | Number of currently known neighbors. |
 | `uint32_t getBestNeighborId() const` | Current next-hop neighbor's Node ID, or `LHR_FORBIDDEN_NODE_ID` if none. |
 | `uint32_t getSecondBestNeighborId() const` | Second-best routing neighbor's Node ID; falls back to the best neighbor if no distinct second-best exists. |
-| `bool isBusy() const` | Whether the node can currently accept a new transmission. |
-| `unsigned long getNextUpdateInMs() const` | Returns the time in ms until `update()` must be called again, or 0 if it should be called immediately. Relevant only for applications that sleep between calls; see §8 and Appendix B. |
+| `bool isBusy() const` | Whether the node is busy: transmitting, or waiting for the DATA_RES of its own DATA (with an own-data buffer pending). A busy Node discards DATA addressed to it. |
+| `unsigned long getNextUpdateInMs() const` | Returns the time in ms until `update()` must be called again, `0` if it should be called immediately, or `LHR_NEXT_UPDATE_UNKNOWN` if nothing is scheduled. Relevant only for applications that sleep between calls; see §8 and Appendix B. |
 | `void onDataReceived(LHR_DataReceivedCallback cb)` | Registers the callback invoked on Home when a DATA packet arrives. Buffer is valid only for the duration of the call. |
 | `lhr_err_t setEncryptionKey(const uint8_t* key, size_t len)` | Sets the AES-128 PSK (16 bytes exactly). Does not itself enable encryption. Compiled out unless `LHR_ENCRYPTION_SUPPORTED`. |
 | `lhr_err_t enableEncryption(bool state)` | Enables/disables Encryption Mode. Enabling requires a key already set (`LHR_ERR_NO_KEY_SET` otherwise); disabling always succeeds. Compiled out unless `LHR_ENCRYPTION_SUPPORTED`. |
-| `bool isEncryptionEnabled()` | Current Encryption Mode state. Compiled out unless `LHR_ENCRYPTION_SUPPORTED`. |
+| `bool isEncryptionEnabled() const` | Current Encryption Mode state. Compiled out unless `LHR_ENCRYPTION_SUPPORTED`. |
 | `int16_t getLastRadioError() const` | RadioLib status code from the last `startTransmit()` call. |
 | `void printNeighborTable()` | Debug-only: prints the neighbor table. Compiled out unless `LHR_DEBUG` is defined. |
 | `void setMinimumAcceptedHops(uint8_t hops)` | Testing utility — see [Appendix E](#16-appendix-e--testing-and-debug-features). |
