@@ -455,10 +455,10 @@ lhr_update_result_t LighthouseReckoning::_confirmDataRes() {
         _forwardDataPacket();
     }
 
-    // --- Timeout: send RFCN (liveness probe + route discovery) ---
-    // The neighbor table is deliberately NOT cleared here: a neighbor that is only
-    // busy must not cost us the route, and clearing would lift the "strictly closer
-    // than we were" rule for whoever answers first.
+    // The neighbor table is deliberately NOT cleared here: clearing would lift the
+    // "strictly closer than we were" rule for whoever answers first. The verdict on
+    // the next hop is made later in _judgeNextHop(). Known limitation: a next hop that
+    // is busy itself sends no NDAT and can be judged silent.
     if (!_requestedRFCN && (now - _dataResStartTime >= _rfcnDelayMs())) {
         LHR_DEBUG_PRINTLN("[RETRY] Timeout, sending RFCN");
         _cycleProbeSent = _sendRFCN();
