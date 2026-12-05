@@ -432,7 +432,7 @@ void LighthouseReckoning::_judgeNextHop(unsigned long now) {
 // Retry cycle:
 // 1. Initial DATA transmission starts the ACK timer.
 // 2. After _dataResendDelayMs without DATA_RES, resend the packet.
-// 3. After another _dataResendDelayMs*2 timeout, send RFCN. It asks neighbors to
+// 3. At _dataResendDelayMs*2 after the cycle start, send RFCN. It asks neighbors to
 //    answer with an NDAT, which doubles as a liveness probe for the next hop.
 // 4. Wait for NDAT responses. If the next hop was not heard since the cycle
 //    started: switch to the alternative next hop if there is one; otherwise keep
@@ -442,7 +442,7 @@ void LighthouseReckoning::_judgeNextHop(unsigned long now) {
 lhr_update_result_t LighthouseReckoning::_confirmDataRes() {
     unsigned long now = LHR_MILLIS();
     // --- Initial send ---
-    if (!_dataResCycleActive) {
+    if (_retryPhase == RETRY_IDLE) {
         LHR_DEBUG_PRINTLN("[RETRY] Initial send");
         _localRetryCount++;
         if (_localRetryCount > _maxLocalRetries) {
@@ -453,11 +453,9 @@ lhr_update_result_t LighthouseReckoning::_confirmDataRes() {
 #endif
             return LHR_UPDATE_TX_DATA_FAILED;
         }
-        _dataResCycleActive = true;
+        _retryPhase = RETRY_SENT;
         _dataResStartTime = now;
         _rfcnSendTime = 0;
-        _dataResend = false;
-        _requestedRFCN = false;
         _cycleProbeSent = false;
         _forwardDataPacket();
     }
@@ -466,17 +464,16 @@ lhr_update_result_t LighthouseReckoning::_confirmDataRes() {
     // "strictly closer than we were" rule for whoever answers first. The verdict on
     // the next hop is made later in _judgeNextHop(). Known limitation: a next hop that
     // is busy itself sends no NDAT and can be judged silent.
-    if (!_requestedRFCN && (now - _dataResStartTime >= _rfcnDelayMs())) {
+    if (_retryPhase != RETRY_RFCN_WAIT && (now - _dataResStartTime >= _rfcnDelayMs())) {
         LHR_DEBUG_PRINTLN("[RETRY] Timeout, sending RFCN");
         _cycleProbeSent = _sendRFCN();
 
-        _requestedRFCN = true;
+        _retryPhase = RETRY_RFCN_WAIT;
         _rfcnSendTime = now;
-        _dataResend = false; // ensure the resend phase runs again on the next cycle
     }
 
     // --- Non-blocking RFCN Wait & Resend ---
-    if (_requestedRFCN && (now - _rfcnSendTime >= _rfcnWaitDelayMs)) {
+    if (_retryPhase == RETRY_RFCN_WAIT && (now - _rfcnSendTime >= _rfcnWaitDelayMs)) {
         LHR_DEBUG_PRINTLN("[RETRY] RFCN wait elapsed, checking next hop");
         _judgeNextHop(now);
 
@@ -487,10 +484,10 @@ lhr_update_result_t LighthouseReckoning::_confirmDataRes() {
     }
 
     // --- First resend phase (before RFCN) ---
-    if (!_dataResend && !_requestedRFCN && (now - _dataResStartTime >= _dataResendDelayMs)) {
+    if (_retryPhase == RETRY_SENT && (now - _dataResStartTime >= _dataResendDelayMs)) {
         LHR_DEBUG_PRINTLN("[RETRY] Resend attempt");
         _forwardDataPacket();
-        _dataResend = true;
+        _retryPhase = RETRY_RESENT;
     }
     return LHR_UPDATE_IDLE;
 }
@@ -502,11 +499,9 @@ lhr_update_result_t LighthouseReckoning::_confirmDataRes() {
 
 // Ends the current send/wait cycle. Does not touch the retry counter or _waitingForDataRes.
 void LighthouseReckoning::_endRetryCycle() {
-    _dataResCycleActive = false;
+    _retryPhase         = RETRY_IDLE;
     _dataResStartTime   = 0;
     _rfcnSendTime       = 0;
-    _dataResend         = false;
-    _requestedRFCN      = false;
 }
 
 // Clears DATA_RES retry state.

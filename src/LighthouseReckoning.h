@@ -652,9 +652,13 @@ private:
 
     unsigned long  _dataResStartTime = 0;
     unsigned long  _rfcnSendTime     = 0;
-    bool           _dataResend       = false;
-    bool           _requestedRFCN    = false;
-    bool           _dataResCycleActive = false;
+    enum RetryPhase : uint8_t {
+        RETRY_IDLE,         // no cycle running
+        RETRY_SENT,         // initial DATA sent, waiting for DATA_RES
+        RETRY_RESENT,       // DATA resent, waiting for DATA_RES
+        RETRY_RFCN_WAIT     // RFCN sent (or skipped), waiting for NDAT replies
+    };
+    RetryPhase     _retryPhase       = RETRY_IDLE;
     bool           _cycleProbeSent     = false;  // the RFCN of the current retry cycle went out; only then the next hop's silence counts
     uint8_t _localRetryCount    = 0;
     uint8_t _maxLocalRetries    = LHR_DEFAULT_MAX_LOCAL_RETRIES;  // Maximum number of DATA_RES retry cycles before dropping a packet. One cycle takes roughly 15s
