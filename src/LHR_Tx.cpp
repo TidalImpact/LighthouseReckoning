@@ -85,6 +85,14 @@ lhr_tx_result_t LighthouseReckoning::_transmit(const uint8_t* buf, size_t len) {
     return LHR_TX_OK;   // TX is now in flight; completion handled in update()
 }
 
+void LighthouseReckoning::_finishTx() {
+    _radio->finishTransmit();
+    _txInProgress = false;
+    _txDone       = false;
+    _working      = false;
+    _startReceive();
+}
+
 void LighthouseReckoning::_startReceive() {
     _radio->startReceive();
 }

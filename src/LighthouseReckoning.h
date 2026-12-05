@@ -850,6 +850,7 @@ private:
      *         (channel busy, over duty-cycle budget, or radio error).
      */
     lhr_tx_result_t _transmit           (const uint8_t* buf, size_t len);
+    void            _finishTx           ();
     void            _startReceive       ();
     void            _sendDATARES        (uint32_t receiverId, uint8_t seqNum);
     void            _sendNdatNack       ();
@@ -863,6 +864,7 @@ private:
     void                _rescheduleNdat  (lhr_tx_result_t result);
     void                _ndatDone        (bool sent);
     lhr_update_result_t _sendPendingNdat ();
+    unsigned long       _ndatDueAtMs     () const { return _ndatScheduledMs + _ndatJitterMs; }
     bool                _sendRFCN        ();
     void                _sendBeacon      ();
     void                _sendNdatIfNeeded();

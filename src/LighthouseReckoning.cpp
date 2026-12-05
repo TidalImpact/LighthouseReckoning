@@ -207,7 +207,7 @@ unsigned long LighthouseReckoning::getNextUpdateInMs() const {
         // update() sends the route-lost NDAT (255) even while we wait for a DATA_RES,
         // so wake up for it too instead of only for the next retry step.
         if (_ndatPending && _hopsToHome == LHR_HOPS_NO_ROUTE) {
-            unsigned long ndatDue = dueIn(_ndatScheduledMs + _ndatJitterMs);
+            unsigned long ndatDue = dueIn(_ndatDueAtMs());
             if (ndatDue < retryDue) retryDue = ndatDue;
         }
         return retryDue;
@@ -220,7 +220,7 @@ unsigned long LighthouseReckoning::getNextUpdateInMs() const {
     unsigned long best = LHR_NEXT_UPDATE_UNKNOWN;
 
     if (_ndatPending) {
-        unsigned long t = dueIn(_ndatScheduledMs + _ndatJitterMs);
+        unsigned long t = dueIn(_ndatDueAtMs());
         if (t < best) best = t;
     }
 
@@ -328,22 +328,14 @@ lhr_update_result_t LighthouseReckoning::update() {
         LHR_DEBUG_PRINTLN("[UPDATE] TX in progress");
         if (_txDone) {
             LHR_DEBUG_PRINTLN("[UPDATE] TX finished");
-            _radio->finishTransmit();     // clears IRQ flags, sets mode to standby
-            _txInProgress = false;
-            _txDone = false;
-            _working = false;
-            _startReceive();
+            _finishTx();
             return LHR_UPDATE_TX_COMPLETE;
         }
         // Safety recovery: force the radio back into RX mode if a transmit operation
         // exceeds the maximum allowed duration and appears to be stuck.
         else if (LHR_MILLIS() - _txStartMs >= _txMaxDurationMs) { 
             LHR_DEBUG_PRINTLN("[TX] Watchdog: stuck in TX for >%lums, forcing recovery", _txMaxDurationMs);
-            _radio->finishTransmit();
-            _txInProgress = false;
-            _txDone       = false;
-            _working      = false;
-            _startReceive();
+            _finishTx();
             return LHR_UPDATE_TX_ERROR;
         }
         return LHR_UPDATE_IDLE;     // nothing else runs while a TX is in flight 
@@ -392,7 +384,7 @@ lhr_update_result_t LighthouseReckoning::update() {
         return LHR_UPDATE_TX_BEACON_SEND;
     }
 
-    if (!_packetReceived && !_waitingForDataRes) {
+    if (!_waitingForDataRes) {
         _working = false;
     }
 
