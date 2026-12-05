@@ -100,7 +100,7 @@ lhr_err_t LighthouseReckoning::_buildEncryptedDataPacket(uint8_t* buf, uint32_t 
 
 
     uint8_t plaintext[LHR_DATA_ENC_HEADER_FIELDS_LEN + LHR_MAX_PAYLOAD_ENC];
-    // Packet Sourc Id
+    // Packet Source Id
     plaintext[0] = (sourceId >> 24) & 0xFF;
     plaintext[1] = (sourceId >> 16) & 0xFF;
     plaintext[2] = (sourceId >>  8) & 0xFF;
