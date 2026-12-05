@@ -557,7 +557,13 @@ void LighthouseReckoning::_startNextOwnData() {
 void LighthouseReckoning::_appendHopMetadata(float rssi, float snr) {
     if (!_routingDataEnabled) return;
 
-    if (_forwardLen + LHR_HOP_META_LEN > LORA_PHY_MAX_PACKET_SIZE) {
+    size_t maxLen = LORA_PHY_MAX_PACKET_SIZE;
+#if LHR_ENCRYPTION_SUPPORTED
+    if (_encryptionEnabled) {
+        maxLen = LHR_DATA_HEADER_LEN + LHR_MAX_PAYLOAD_ENC;
+    }
+#endif
+    if (_forwardLen + LHR_HOP_META_LEN > maxLen) {
         LHR_DEBUG_PRINTLN("[FWD] No space for hop metadata, skipped");
         return;
     }
