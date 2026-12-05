@@ -33,7 +33,7 @@
 
 #ifndef LHR_MAX_NEIGHBORS
   // Max entries in neighbor table. Each entry is sizeof(lhr_neighbor_t)
-  // (16 bytes) — 8 entries costs 128 bytes RAM. Reduce on
+  // (about 24 bytes on 32-bit targets) — 8 entries cost about 192 bytes RAM. Reduce on
   // memory-constrained targets (e.g. AVR) via a project-level #define
   // before including this header.
   #define LHR_MAX_NEIGHBORS (8)  // Max entries in neighbor table
@@ -47,6 +47,18 @@
 #endif
 
 
+#ifndef LHR_LINK_SMOOTHING_DIV
+  // Diagnostic RSSI/SNR averages per neighbor: new = old + (sample - old) / DIV.
+  #define LHR_LINK_SMOOTHING_DIV (4)
+#endif
+
+#ifndef LHR_LINK_ACK_WINDOW
+  // Per-neighbor DATA/DATA_RES counters are halved when this many DATA
+  // transmissions have been counted, so old results fade out.
+  #define LHR_LINK_ACK_WINDOW (32)
+#endif
+
+
 // ================================================================
 // Neighbor Entry
 // ================================================================
@@ -54,6 +66,10 @@
 typedef struct {
     uint32_t Id;                  // Neighbor device ID (4 bytes)
     uint8_t  hops_to_home;        // How many hops this neighbor is from Home
-    float    rssi;                // Signal strength in dBm
+    uint8_t  acks_sent;           // DATA transmissions to this neighbor in the current window
+    uint8_t  acks_received;       // ... of which were confirmed by a DATA_RES from it
+    float    rssi;                // Signal strength in dBm (last NDAT, used for selection)
+    float    rssi_avg;            // Smoothed RSSI in dBm (diagnostics only)
+    float    snr_avg;             // Smoothed SNR in dB (diagnostics only)
     unsigned long last_seen_ms;   // Timestamp of last received NDAT (millis)
 } lhr_neighbor_t;

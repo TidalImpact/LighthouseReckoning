@@ -134,10 +134,11 @@ constexpr uint8_t LHR_HOPS_NO_ROUTE      = 255;                 // Route lost at
 constexpr uint8_t LHR_HOPS_AS_RELAY_INIT = LHR_HOPS_NO_ROUTE;   // Relay starts without a known route (same value as LHR_HOPS_NO_ROUTE)
 
 constexpr float LHR_RSSI_UNKNOWN = -999.0f;
-// Sentinel value outside any physically plausible RSSI range
-// (real LoRa RSSI is typically -20 to -140 dBm). Used to mark
-// "no RSSI reading available" without needing a separate flag.
-
+constexpr float LHR_SNR_UNKNOWN  = -999.0f;
+// Sentinel values outside any physically plausible LoRa range.
+// RSSI is typically around -20 to -140 dBm, while SNR is typically
+// around -20 to +10 dB. Used to mark unavailable readings without
+// requiring separate validity flags.
 
 // ================================================================
 // Protocol Constants — Timing / Retries

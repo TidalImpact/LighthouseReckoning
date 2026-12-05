@@ -98,7 +98,8 @@ lhr_update_result_t LighthouseReckoning::_checkLoraData() {
                 break;   // Home does not maintain a neighbor table
             }
             float rssi = _radio->getRSSI();
-            _handleNDAT(buf, len, rssi);
+            float snr  = _radio->getSNR();
+            _handleNDAT(buf, len, rssi, snr);
             _startReceive();
             return LHR_UPDATE_RX_NDAT;
         }
@@ -282,7 +283,7 @@ void LighthouseReckoning::_handleDATA(uint8_t* buf, size_t len, float rssi, floa
     }
 }
 
-void LighthouseReckoning::_handleNDAT(uint8_t* buf, size_t len, float rssi) {
+void LighthouseReckoning::_handleNDAT(uint8_t* buf, size_t len, float rssi, float snr) {
     (void)len;
     uint32_t senderId;
     uint8_t  hops;
@@ -306,9 +307,9 @@ void LighthouseReckoning::_handleNDAT(uint8_t* buf, size_t len, float rssi) {
     }
 
 
-    LHR_DEBUG_PRINTLN("[NDAT] From 0x%08X hops=%d rssi=%.1f", senderId, hops, rssi);
+    LHR_DEBUG_PRINTLN("[NDAT] From 0x%08X hops=%d rssi=%.1f snr=%.1f", senderId, hops, rssi, snr);
 
-    _updateNeighbor(senderId, hops, rssi);
+    _updateNeighbor(senderId, hops, rssi, snr);
 }
 
 void LighthouseReckoning::_handleRFCN(uint8_t* buf, size_t len) {
@@ -387,9 +388,6 @@ bool LighthouseReckoning::_handleDATARES(uint8_t* buf, size_t len) {
         return false;
     }
 
-#ifdef LHR_DEBUG
-    // Only needed for the debug log line below — avoids an
-    // unused-variable warning in release builds.
     uint32_t senderId;
     #if LHR_ENCRYPTION_SUPPORTED
     if (_encryptionEnabled) {
@@ -409,8 +407,8 @@ bool LighthouseReckoning::_handleDATARES(uint8_t* buf, size_t len) {
     }
 
     LHR_DEBUG_PRINTLN("[DATARES] Received from 0x%08X", senderId);
-#endif
 
+    _noteDataAcked(senderId);
     _resetDataResState();
 #ifdef LHR_ENABLE_OWN_DATA_BUFFER
     _startNextOwnData();

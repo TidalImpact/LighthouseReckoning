@@ -777,7 +777,7 @@ private:
 
     lhr_update_result_t  _checkLoraData();
     void _handleDATA   (uint8_t* buf, size_t len, float rssi, float snr);
-    void _handleNDAT   (uint8_t* buf, size_t len, float rssi);
+    void _handleNDAT   (uint8_t* buf, size_t len, float rssi, float snr);
     void _handleRFCN   (uint8_t* buf, size_t len);
     bool _handleDATARES(uint8_t* buf, size_t len);
 
@@ -870,9 +870,11 @@ private:
 
     int       _findNeighbor       (uint32_t Id);
     bool      _isAdmissibleNeighbor(uint8_t hops) const;
-    lhr_err_t _updateNeighbor     (uint32_t Id, uint8_t hops, float rssi);
+    lhr_err_t _updateNeighbor     (uint32_t Id, uint8_t hops, float rssi, float snr);
     bool      _removeNeighbor     (uint32_t Id);
     int       _findBestNeighbor   ();
+    void      _noteDataSent       (uint32_t receiverId);
+    void      _noteDataAcked      (uint32_t senderId);
     void      _recomputeRoute     ();
     void      _resetNeighborTable ();
     void      _pruneStaleNeighbors();

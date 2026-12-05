@@ -314,7 +314,17 @@ bool LighthouseReckoning::_isAdmissibleNeighbor(uint8_t hops) const {
     return hops < _hopsToHome;                              // otherwise only strictly closer than us
 }
 
-lhr_err_t LighthouseReckoning::_updateNeighbor(uint32_t Id, uint8_t hops, float rssi) {
+static bool linkValueValid(float v) {
+    return v > -200.0f && v < 100.0f;       // false for NaN and the UNKNOWN sentinels
+}
+
+static float smoothLinkValue(float oldValue, float sample) {
+    if (!linkValueValid(sample)) return oldValue;
+    if (!linkValueValid(oldValue)) return sample;
+    return oldValue + (sample - oldValue) / LHR_LINK_SMOOTHING_DIV;
+}
+
+lhr_err_t LighthouseReckoning::_updateNeighbor(uint32_t Id, uint8_t hops, float rssi, float snr) {
     if (hops < _minimumAcceptedHops) {
         LHR_DEBUG_PRINTLN("[ROUTE] minimumAcceptedHops: rejecting 0x%08X (hops=%d < min=%d)", Id, hops, _minimumAcceptedHops);
         return LHR_OK;
@@ -329,8 +339,10 @@ lhr_err_t LighthouseReckoning::_updateNeighbor(uint32_t Id, uint8_t hops, float 
     if (index >= 0) {
         _neighbors[index].hops_to_home = hops;
         _neighbors[index].rssi         = rssi;
+        _neighbors[index].rssi_avg     = smoothLinkValue(_neighbors[index].rssi_avg, rssi);
+        _neighbors[index].snr_avg      = smoothLinkValue(_neighbors[index].snr_avg, snr);
         _neighbors[index].last_seen_ms = LHR_MILLIS();
-        LHR_DEBUG_PRINTLN("[ROUTE] Updated neighbor 0x%08X hops=%d rssi=%.1f", Id, hops, rssi);
+        LHR_DEBUG_PRINTLN("[ROUTE] Updated neighbor 0x%08X hops=%d rssi=%.1f snr=%.1f", Id, hops, rssi, snr);
     }
     else if (_neighborCount >= LHR_MAX_NEIGHBORS) {
         // Table full — find the current worst entry
@@ -354,15 +366,23 @@ lhr_err_t LighthouseReckoning::_updateNeighbor(uint32_t Id, uint8_t hops, float 
         LHR_DEBUG_PRINTLN("[ROUTE] Evicting 0x%08X for 0x%08X", _neighbors[worstIdx].Id, Id);
         _neighbors[worstIdx].Id           = Id;
         _neighbors[worstIdx].hops_to_home = hops;
+        _neighbors[worstIdx].acks_sent     = 0;
+        _neighbors[worstIdx].acks_received = 0;
         _neighbors[worstIdx].rssi         = rssi;
+        _neighbors[worstIdx].rssi_avg     = smoothLinkValue(LHR_RSSI_UNKNOWN, rssi);
+        _neighbors[worstIdx].snr_avg      = smoothLinkValue(LHR_SNR_UNKNOWN, snr);
         _neighbors[worstIdx].last_seen_ms = LHR_MILLIS();
     }
     else {
         _neighbors[_neighborCount].Id           = Id;
         _neighbors[_neighborCount].hops_to_home = hops;
+        _neighbors[_neighborCount].acks_sent     = 0;
+        _neighbors[_neighborCount].acks_received = 0;
         _neighbors[_neighborCount].rssi         = rssi;
+        _neighbors[_neighborCount].rssi_avg     = smoothLinkValue(LHR_RSSI_UNKNOWN, rssi);
+        _neighbors[_neighborCount].snr_avg      = smoothLinkValue(LHR_SNR_UNKNOWN, snr);
         _neighbors[_neighborCount].last_seen_ms = LHR_MILLIS();
-        LHR_DEBUG_PRINTLN("[ROUTE] New neighbor added 0x%08X hops=%d rssi=%.1f", Id, hops, rssi);
+        LHR_DEBUG_PRINTLN("[ROUTE] New neighbor added 0x%08X hops=%d rssi=%.1f snr=%.1f", Id, hops, rssi, snr);
         _neighborCount++;
     }
 
@@ -378,6 +398,29 @@ bool LighthouseReckoning::_removeNeighbor(uint32_t Id) {
     _neighbors[index] = _neighbors[_neighborCount - 1];     // swap-remove, same as in _pruneStaleNeighbors()
     _neighborCount--;
     return true;
+}
+
+// Counts one DATA transmission towards a neighbor. A resend after a lost DATA_RES counts again,
+// so acks_received / acks_sent measures the round trip DATA + DATA_RES.
+void LighthouseReckoning::_noteDataSent(uint32_t receiverId) {
+    int index = _findNeighbor(receiverId);
+    if (index < 0) return;
+    lhr_neighbor_t& n = _neighbors[index];
+    if (n.acks_sent >= LHR_LINK_ACK_WINDOW) {
+        n.acks_sent     /= 2;
+        n.acks_received /= 2;
+    }
+    n.acks_sent++;
+}
+
+// Credits the neighbor that actually sent the confirming DATA_RES.
+void LighthouseReckoning::_noteDataAcked(uint32_t senderId) {
+    int index = _findNeighbor(senderId);
+    if (index < 0) return;
+    lhr_neighbor_t& n = _neighbors[index];
+    if (n.acks_received < n.acks_sent) {
+        n.acks_received++;
+    }
 }
 
 void LighthouseReckoning::_pruneStaleNeighbors() {
@@ -408,6 +451,10 @@ void LighthouseReckoning::_resetNeighborTable() {
         _neighbors[i].Id             = 0;
         _neighbors[i].hops_to_home   = LHR_HOPS_NO_ROUTE;
         _neighbors[i].rssi           = LHR_RSSI_UNKNOWN;
+        _neighbors[i].rssi_avg       = LHR_RSSI_UNKNOWN;
+        _neighbors[i].snr_avg        = LHR_SNR_UNKNOWN;
+        _neighbors[i].acks_sent      = 0;
+        _neighbors[i].acks_received  = 0;
     }
     _neighborCount = 0;
     _hopsToHome = LHR_HOPS_NO_ROUTE;
@@ -530,8 +577,10 @@ void LighthouseReckoning::printNeighborTable() {
 
     LHR_DEBUG_PRINTLN("---- Neighbor Table ----");
     for (int i = 0; i < _neighborCount; i++) {
-        LHR_DEBUG_PRINTLN("%d: ID=0x%08X | Hops=%d | RSSI=%.1f%s",
+        LHR_DEBUG_PRINTLN("%d: ID=0x%08X | Hops=%d | RSSI=%.1f (avg %.1f) | SNR avg=%.1f | ACK=%u/%u%s",
             i, _neighbors[i].Id, _neighbors[i].hops_to_home, _neighbors[i].rssi,
+            _neighbors[i].rssi_avg, _neighbors[i].snr_avg,
+            (unsigned)_neighbors[i].acks_received, (unsigned)_neighbors[i].acks_sent,
             (i == best) ? "  <-- BEST" : "");
     }
     LHR_DEBUG_PRINTLN("My hops to home = %d", _hopsToHome);

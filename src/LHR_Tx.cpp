@@ -347,6 +347,12 @@ void LighthouseReckoning::_forwardDataPacket() {
 
     _pendingAckSeqNum = _forwardBuf[LHR_DATA_OFFSET_SEQ_NUM];
 
+    const uint32_t nextHopId =
+        ((uint32_t)_forwardBuf[LHR_DATA_OFFSET_RECEIVER + 0] << 24) |
+        ((uint32_t)_forwardBuf[LHR_DATA_OFFSET_RECEIVER + 1] << 16) |
+        ((uint32_t)_forwardBuf[LHR_DATA_OFFSET_RECEIVER + 2] <<  8) |
+         (uint32_t)_forwardBuf[LHR_DATA_OFFSET_RECEIVER + 3];
+
 #if LHR_ENCRYPTION_SUPPORTED
     if (_encryptionEnabled) {
         uint32_t receiverId =
@@ -373,8 +379,9 @@ void LighthouseReckoning::_forwardDataPacket() {
         memcpy(transmissionBuf, _forwardBuf, transmissionBufLen);
     }
 
-    _transmit(transmissionBuf, transmissionBufLen);
-    
+    if (_transmit(transmissionBuf, transmissionBufLen) == LHR_TX_OK) {
+        _noteDataSent(nextHopId);
+    }
 }   
 
 
