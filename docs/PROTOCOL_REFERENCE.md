@@ -223,7 +223,8 @@ from.
 > up to `LHR_MAX_NEIGHBORS` entries (default 8; override it with a
 > project-level `#define` before the header is included, for example to
 > save RAM on constrained targets). Each entry (`lhr_neighbor_t`) tracks
-> Node ID, Hop Count, signal strength (RSSI), and last-seen time.
+> Node ID, Hop Count, signal strength (RSSI), last-seen time, and the
+> link diagnostics described below.
 > `_handleNDAT()` passes every valid NDAT to `_updateNeighbor()`. A device
 > that is not yet in the table is added only if `_isAdmissibleNeighbor()`
 > accepts it (see [Section 4](#4-routing-algorithm)); a known neighbor is
@@ -239,6 +240,33 @@ from.
 > periodic beacon is sent (`_pruneStaleNeighbors()`). A Node also removes a
 > neighbor that `_judgeNextHop()` finds silent, and `_resetNeighborTable()`
 > empties the table when the route is lost.
+>
+> **Link diagnostics (v1.4):** in addition to the raw RSSI of the most
+> recent NDAT, each entry carries values that are collected for
+> diagnostics only. They have no influence on neighbor selection, eviction
+> or any wire-format field.
+>
+> - **Smoothed RSSI and SNR** (`rssi_avg`, `snr_avg`): an exponential
+>   moving average over the NDATs heard from that neighbor,
+>   `new = old + (sample − old) / LHR_LINK_SMOOTHING_DIV` (default 4). The
+>   first sample initializes the average. A sample that is unavailable
+>   (`LHR_RSSI_UNKNOWN` / `LHR_SNR_UNKNOWN`, or not a plausible value) is
+>   ignored. The SNR is read from the radio together with the RSSI on every
+>   received NDAT.
+> - **DATA round-trip counters** (`acks_sent`, `acks_received`): a DATA
+>   transmission to a neighbor increments `acks_sent` when the radio accepts
+>   it, so a resend counts again. A DATA_RES that confirms the outstanding
+>   DATA increments `acks_received` of the neighbor that actually sent that
+>   DATA_RES, never beyond `acks_sent`. The ratio therefore measures the
+>   round trip DATA + DATA_RES, not one direction. When `acks_sent` reaches
+>   `LHR_LINK_ACK_WINDOW` (default 32), both counters are halved before the
+>   next increment, so old results fade out.
+>
+> Only a neighbor that is currently in the table is counted. The counters
+> start at zero when an entry is created or replaced and are cleared with
+> the table. With `LHR_DEBUG` defined, `printNeighborTable()` prints the
+> raw RSSI, the smoothed RSSI, the smoothed SNR and the counters as
+> `ACK=received/sent`. There is no public getter.
 
 ### 2.8 Packet Lifetime
 
@@ -1121,6 +1149,8 @@ All values below are configurable defaults in the reference implementation
 | `LHR_DEFAULT_MAX_LOCAL_RETRIES` | 3 | `setMaxLocalRetries()` | Maximum DATA_RES retry cycles before dropping a packet. |
 | `TX watchdog timeout` | 10,000 ms | `setTxWatchdogTimeout()` | Force-recovers a transmit stuck in progress (e.g. a missed radio interrupt). |
 | `LHR_DEFAULT_MIN_TRIGGERED_NDAT_GAP_MS` | 1,000 ms | *(none)* | Minimum gap between event-triggered NDAT advertisements. |
+| `LHR_LINK_SMOOTHING_DIV` | 4 | *(compile-time `#define`, overridable)* | Divisor of the per-neighbor RSSI/SNR moving average (diagnostics only). |
+| `LHR_LINK_ACK_WINDOW` | 32 | *(compile-time `#define`, overridable)* | DATA transmissions per neighbor after which the DATA/DATA_RES counters are halved (diagnostics only). |
 | `LHR_NEIGHBOR_TIMEOUT_BEACONS` | 3 | *(compile-time `#define`, overridable)* | Missed beacon intervals before a neighbor is pruned. |
 | `LHR_MAX_NEIGHBORS` | 8 | *(compile-time `#define`, overridable)* | Neighbor table capacity. |
 | `LHR_SEEN_CACHE_SIZE` | 8 | *(none)* | Size of the recently-seen-packet history for duplicate detection. |
@@ -1163,6 +1193,7 @@ Separate from the runtime defaults above, `LHR_RamConfig.h` offers compile-time 
 | `LHR_HOPS_AS_RELAY_INIT` | 255 (= `LHR_HOPS_NO_ROUTE`) | Initial hop count of a Node/relay before any route is learned. |
 | `LHR_NEXT_UPDATE_UNKNOWN` | `0xFFFFFFFF` | Returned by `getNextUpdateInMs()` when no wake-up time is known (role not configured or nothing scheduled). |
 | `LHR_RSSI_UNKNOWN` | −999.0 | Sentinel for "no RSSI reading available." Local/diagnostic use; not a wire-format field. |
+| `LHR_SNR_UNKNOWN` | −999.0 | Sentinel for "no SNR reading available." Local/diagnostic use; not a wire-format field. |
 
 ---
 
@@ -1262,8 +1293,17 @@ Total block length: 8 bytes (`LHR_HOP_META_LEN`). If more than one relay
 along a path has this feature enabled, each appends its own 8-byte block
 after any already present, earliest hop first. The block is silently
 omitted, rather than truncating the application payload, if insufficient
-space remains under the maximum packet size — so its presence cannot be
-assumed even when the feature is enabled.
+space remains — so its presence cannot be assumed even when the feature
+is enabled.
+
+> **Reference implementation (v1.4):** the space check uses the limit of
+> the mode in use. In Encrypted Mode the forwarded packet is rebuilt with
+> the longer encrypted header, so the block must fit within
+> `LHR_MAX_PAYLOAD_ENC` (232 bytes of payload); in plain mode the limit is
+> `LORA_PHY_MAX_PACKET_SIZE`. Before v1.4 the plain-mode limit was applied
+> in both modes, so a packet close to the maximum size could receive a
+> block that the encryption then rejected, and the packet could not be
+> forwarded.
 
 ## 17. Appendix F — Encryption Backend
 
