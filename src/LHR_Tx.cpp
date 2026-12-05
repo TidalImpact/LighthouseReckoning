@@ -332,42 +332,19 @@ void LighthouseReckoning::_forwardDataPacket() {
     // have, in which case there is no alternative and we send back anyway.
 
     // Set Receiver Id (10..13)
-    if (_lastPacketSenderId != _bestNeighborId) {
-      _forwardBuf[LHR_DATA_OFFSET_RECEIVER + 0] = (_bestNeighborId >> 24) & 0xFF;
-      _forwardBuf[LHR_DATA_OFFSET_RECEIVER + 1] = (_bestNeighborId >> 16) & 0xFF;
-      _forwardBuf[LHR_DATA_OFFSET_RECEIVER + 2] = (_bestNeighborId >>  8) & 0xFF;
-      _forwardBuf[LHR_DATA_OFFSET_RECEIVER + 3] = (_bestNeighborId >>  0) & 0xFF;
+    uint32_t receiverId = _bestNeighborId;
+    if (_lastPacketSenderId == _bestNeighborId && _neighborCount != 1) {
+        receiverId = _secondBestNeighborId;
     }
-    else if (_lastPacketSenderId == _bestNeighborId) {
-      if (_neighborCount == 1) {
-        _forwardBuf[LHR_DATA_OFFSET_RECEIVER + 0] = (_bestNeighborId >> 24) & 0xFF;
-        _forwardBuf[LHR_DATA_OFFSET_RECEIVER + 1] = (_bestNeighborId >> 16) & 0xFF;
-        _forwardBuf[LHR_DATA_OFFSET_RECEIVER + 2] = (_bestNeighborId >>  8) & 0xFF;
-        _forwardBuf[LHR_DATA_OFFSET_RECEIVER + 3] = (_bestNeighborId >>  0) & 0xFF;
-      }
-      else {
-        _forwardBuf[LHR_DATA_OFFSET_RECEIVER + 0] = (_secondBestNeighborId >> 24) & 0xFF;
-        _forwardBuf[LHR_DATA_OFFSET_RECEIVER + 1] = (_secondBestNeighborId >> 16) & 0xFF;
-        _forwardBuf[LHR_DATA_OFFSET_RECEIVER + 2] = (_secondBestNeighborId >>  8) & 0xFF;
-        _forwardBuf[LHR_DATA_OFFSET_RECEIVER + 3] = (_secondBestNeighborId >>  0) & 0xFF;
-      }
-    }
+    _forwardBuf[LHR_DATA_OFFSET_RECEIVER + 0] = (receiverId >> 24) & 0xFF;
+    _forwardBuf[LHR_DATA_OFFSET_RECEIVER + 1] = (receiverId >> 16) & 0xFF;
+    _forwardBuf[LHR_DATA_OFFSET_RECEIVER + 2] = (receiverId >>  8) & 0xFF;
+    _forwardBuf[LHR_DATA_OFFSET_RECEIVER + 3] = (receiverId >>  0) & 0xFF;
 
     _pendingAckSeqNum = _forwardBuf[LHR_DATA_OFFSET_SEQ_NUM];
 
-    const uint32_t nextHopId =
-        ((uint32_t)_forwardBuf[LHR_DATA_OFFSET_RECEIVER + 0] << 24) |
-        ((uint32_t)_forwardBuf[LHR_DATA_OFFSET_RECEIVER + 1] << 16) |
-        ((uint32_t)_forwardBuf[LHR_DATA_OFFSET_RECEIVER + 2] <<  8) |
-         (uint32_t)_forwardBuf[LHR_DATA_OFFSET_RECEIVER + 3];
-
 #if LHR_ENCRYPTION_SUPPORTED
     if (_encryptionEnabled) {
-        uint32_t receiverId =
-            ((uint32_t)_forwardBuf[LHR_DATA_OFFSET_RECEIVER + 0] << 24) |
-            ((uint32_t)_forwardBuf[LHR_DATA_OFFSET_RECEIVER + 1] << 16) |
-            ((uint32_t)_forwardBuf[LHR_DATA_OFFSET_RECEIVER + 2] <<  8) |
-             (uint32_t)_forwardBuf[LHR_DATA_OFFSET_RECEIVER + 3];
         uint32_t sourceId =
             ((uint32_t)_forwardBuf[LHR_DATA_OFFSET_SOURCE + 0] << 24) |
             ((uint32_t)_forwardBuf[LHR_DATA_OFFSET_SOURCE + 1] << 16) |
@@ -388,7 +365,7 @@ void LighthouseReckoning::_forwardDataPacket() {
     }
 
     if (_transmit(transmissionBuf, transmissionBufLen) == LHR_TX_OK) {
-        _noteDataSent(nextHopId);
+        _noteDataSent(receiverId);
     }
 }   
 
