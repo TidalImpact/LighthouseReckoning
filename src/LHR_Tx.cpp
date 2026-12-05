@@ -129,9 +129,9 @@ bool LighthouseReckoning::_sendRFCN() {
         return _transmit(buf, LHR_RFCN_ENC_LEN) == LHR_TX_OK;
     }
 #endif // LHR_ENCRYPTION_SUPPORTED
+    // RFCN is sent immediately (no jitter needed — it's a request, not an advertisement)
     uint8_t buf[LHR_RFCN_LEN] = { LHR_START_BYTE, LHR_PKT_RFCN };
     return _transmit(buf, LHR_RFCN_LEN) == LHR_TX_OK;
-    // RFCN is sent immediately (no jitter needed — it's a request, not an advertisement)
 }
 
 // _sendNDAT schedules a non-blocking jitter delay instead of calling
@@ -565,8 +565,6 @@ void LighthouseReckoning::_startNextOwnData() {
 //   [6]     RSSI magnitude (abs value, clamped to 0-255, sign implied negative)
 //   [7]     SNR (signed, clamped to int8 range)
 void LighthouseReckoning::_appendHopMetadata(float rssi, float snr) {
-    if (!_routingDataEnabled) return;
-
     size_t maxLen = LORA_PHY_MAX_PACKET_SIZE;
 #if LHR_ENCRYPTION_SUPPORTED
     if (_encryptionEnabled) {
