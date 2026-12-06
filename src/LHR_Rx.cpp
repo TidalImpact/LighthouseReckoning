@@ -206,10 +206,10 @@ void LighthouseReckoning::_handleDATA(uint8_t* buf, size_t len, float rssi, floa
          (uint32_t)buf[LHR_DATA_OFFSET_RECEIVER + 3];
 
     if (receiverId == _deviceId) {
-        LHR_DEBUG_PRINTLN("[DATA] Packet is for us (receiver=0x%08X)", receiverId);
+        LHR_DEBUG_PRINTLN("[DATA] Packet is for us (receiver=0x%08lX)", (unsigned long)receiverId);
     }
     else {
-        LHR_DEBUG_PRINTLN("[DATA] Not for us (receiver=0x%08X, we are 0x%08X), dropping", receiverId, _deviceId);
+        LHR_DEBUG_PRINTLN("[DATA] Not for us (receiver=0x%08lX, we are 0x%08lX), dropping", (unsigned long)receiverId, (unsigned long)_deviceId);
         _startReceive();
         return;
     }
@@ -221,13 +221,13 @@ void LighthouseReckoning::_handleDATA(uint8_t* buf, size_t len, float rssi, floa
          (uint32_t)buf[LHR_DATA_OFFSET_SENDER + 3];
 
     uint8_t seqNum = buf[LHR_DATA_OFFSET_SEQ_NUM];
-    LHR_DEBUG_PRINTLN("[DATA] From 0x%08X to 0x%08X ttl=%d", senderId, receiverId, buf[LHR_DATA_OFFSET_TTL]);
+    LHR_DEBUG_PRINTLN("[DATA] From 0x%08lX to 0x%08lX ttl=%d", (unsigned long)senderId, (unsigned long)receiverId, buf[LHR_DATA_OFFSET_TTL]);
 
     // No route: we cannot forward this packet, and an ACK would take custody of it.
     // Refuse instead. An NDAT with hops 255 tells the sender that we are not a usable
     // next hop; it keeps the packet and switches neighbor at its next resend.
     if (_hopsToHome == LHR_HOPS_NO_ROUTE) {
-        LHR_DEBUG_PRINTLN("[DATA] No route, refusing packet from 0x%08X with NDAT 255", senderId);
+        LHR_DEBUG_PRINTLN("[DATA] No route, refusing packet from 0x%08lX with NDAT 255", (unsigned long)senderId);
         _sendNdatNack();
         return;
     }
@@ -247,7 +247,7 @@ void LighthouseReckoning::_handleDATA(uint8_t* buf, size_t len, float rssi, floa
          (uint32_t)buf[LHR_DATA_OFFSET_SOURCE + 3];
 
     if (_isDuplicateData(sourceId, seqNum)) {
-        LHR_DEBUG_PRINTLN("[DATA] Duplicate (src=0x%08X seq=%d), dropping", sourceId, seqNum);
+        LHR_DEBUG_PRINTLN("[DATA] Duplicate (src=0x%08lX seq=%d), dropping", (unsigned long)sourceId, seqNum);
         return;
     }
 
@@ -303,7 +303,7 @@ void LighthouseReckoning::_handleNDAT(uint8_t* buf, size_t len, float rssi, floa
     }
 
 
-    LHR_DEBUG_PRINTLN("[NDAT] From 0x%08X hops=%d rssi=%.1f snr=%.1f", senderId, hops, rssi, snr);
+    LHR_DEBUG_PRINTLN("[NDAT] From 0x%08lX hops=%d rssi=%.1f snr=%.1f", (unsigned long)senderId, hops, rssi, snr);
 
     _updateNeighbor(senderId, hops, rssi, snr);
 }
@@ -402,7 +402,7 @@ bool LighthouseReckoning::_handleDATARES(uint8_t* buf, size_t len) {
              (uint32_t)buf[LHR_DATARES_OFFSET_SENDER + 3];
     }
 
-    LHR_DEBUG_PRINTLN("[DATARES] Received from 0x%08X", senderId);
+    LHR_DEBUG_PRINTLN("[DATARES] Received from 0x%08lX", (unsigned long)senderId);
 
     _noteDataAcked(senderId);
     _resetDataResState();

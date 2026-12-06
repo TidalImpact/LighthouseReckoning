@@ -44,9 +44,6 @@ lhr_tx_result_t LighthouseReckoning::_transmit(const uint8_t* buf, size_t len) {
     LHR_DEBUG_PRINTLN(" bytes):");
 
     for (size_t i = 0; i < len; i++) {
-        if (buf[i] < 0x10) {
-            LHR_DEBUG_PRINT("0");
-        }
         LHR_DEBUG_PRINT("%02X", buf[i]);
         LHR_DEBUG_PRINT(" ");
     }
@@ -295,7 +292,7 @@ void LighthouseReckoning::_forwardDataPacket() {
     // Only transmit if a valid next-hop neighbor is available.
     // LHR_FORBIDDEN_NODE_ID (0x00000000) is reserved as the invalid node Id.
     if (_bestNeighborId == LHR_FORBIDDEN_NODE_ID) {
-        LHR_DEBUG_PRINTLN("[FWD] Not forwarding to 0x%08X ttl=%d", _bestNeighborId, _forwardBuf[LHR_DATA_OFFSET_TTL]);
+        LHR_DEBUG_PRINTLN("[FWD] Not forwarding to 0x%08lX ttl=%d", (unsigned long)_bestNeighborId, _forwardBuf[LHR_DATA_OFFSET_TTL]);
         return;
     }
 
@@ -401,12 +398,12 @@ void LighthouseReckoning::_judgeNextHop(unsigned long now) {
     bool lastCycle      = (_localRetryCount >= _maxLocalRetries);
 
     if (hasAlternative) {
-        LHR_DEBUG_PRINTLN("[RETRY] Next hop 0x%08X silent, switching to 0x%08X", _bestNeighborId, _secondBestNeighborId);
+        LHR_DEBUG_PRINTLN("[RETRY] Next hop 0x%08lX silent, switching to 0x%08lX", (unsigned long)_bestNeighborId, (unsigned long)_secondBestNeighborId);
         _removeNeighbor(_bestNeighborId);
         _recomputeRoute();
     }
     else if (lastCycle) {
-        LHR_DEBUG_PRINTLN("[RETRY] Next hop 0x%08X silent in the last cycle, route lost", _bestNeighborId);
+        LHR_DEBUG_PRINTLN("[RETRY] Next hop 0x%08lX silent in the last cycle, route lost", (unsigned long)_bestNeighborId);
         _resetNeighborTable();              // hops -> 255
         _sendNdatIfNeeded();                // advertises 255 once
     }
