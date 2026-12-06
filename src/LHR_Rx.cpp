@@ -20,11 +20,6 @@
 // ================================================================
 
 lhr_update_result_t LighthouseReckoning::_checkLoraData() {
-    if (!_packetReceived) {
-        _startReceive();
-        return LHR_UPDATE_IDLE;
-    }
-
     _packetReceived = false;
 
     uint8_t buf[LORA_PHY_MAX_PACKET_SIZE];
@@ -178,10 +173,6 @@ void LighthouseReckoning::_handleDATA(uint8_t* buf, size_t len, float rssi, floa
     uint8_t packet[LHR_DATA_OFFSET_PAYLOAD + LHR_MAX_PAYLOAD_ENC];
     size_t  packetLen = 0;
     if (_encryptionEnabled) {
-        if (len < LHR_DATA_HEADER_ENC_LEN || len > LORA_PHY_MAX_PACKET_SIZE) {
-            return;
-        }
-
         lhr_err_t err = _verifyAndDecryptDataPacket(buf, len, packet, &packetLen);
         if (err != LHR_OK) {
             LHR_DEBUG_PRINTLN("[DATA] Decrypt/verify failed, err=%d", err);
@@ -194,10 +185,6 @@ void LighthouseReckoning::_handleDATA(uint8_t* buf, size_t len, float rssi, floa
         len = packetLen;
     }
 #endif // LHR_ENCRYPTION_SUPPORTED
-    // Defensive length check (caller already validated, kept for safety)
-    if (len < LHR_DATA_HEADER_LEN) {
-        return;
-    }
 
     uint32_t receiverId =
         ((uint32_t)buf[LHR_DATA_OFFSET_RECEIVER + 0] << 24) |
