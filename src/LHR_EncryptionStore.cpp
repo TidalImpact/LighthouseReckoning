@@ -162,6 +162,9 @@ bool LighthouseReckoning::_storeNonceCounter(uint32_t counter) {
     return written == sizeof(counter);
 }
 
+#else
+  #error "LHR: no nonce storage backend for this platform (supported: ESP32, RP2040, nRF52 Adafruit core)"
+  
 #endif // board selection
 
 #endif // LHR_ENCRYPTION_SUPPORTED
