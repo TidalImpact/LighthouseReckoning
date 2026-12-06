@@ -1253,8 +1253,8 @@ typedef void (*LHR_DataReceivedCallback)(uint8_t* buf, size_t len);
 | `void setMaxLocalRetries(uint8_t maxRetries)` | Sets the maximum number of retry cycles before a packet is dropped. |
 | `lhr_update_result_t update()` | Drives all protocol state machines. Must be called frequently and regularly; non-blocking. |
 | `void handleDio1Rise()` | Radio interrupt callback; call from the DIO1 pin interrupt handler. |
-| `lhr_err_t sendData(uint8_t* payload, size_t len)` | Queues data for transmission using the configured default TTL. |
-| `lhr_err_t sendData(uint8_t* payload, size_t len, uint8_t ttl)` | Queues data for transmission with an explicit TTL. |
+| `lhr_err_t sendData(const uint8_t* payload, size_t len)` | Queues data for transmission using the configured default TTL. |
+| `lhr_err_t sendData(const uint8_t* payload, size_t len, uint8_t ttl)` | Queues data for transmission with an explicit TTL. |
 | `void toggleDutyCycleLimit(bool state)` | Enables/disables duty cycle limiting at the EU868 default (1%). |
 | `void setDutyCycleLimit(float percent)` | Sets the duty cycle limit as a percentage (0 disables it). |
 | `void setDutyCycleLimitMs(unsigned long msPerWindow)` | Sets the duty cycle limit as an absolute ms-per-window budget. |

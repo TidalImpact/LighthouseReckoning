@@ -281,7 +281,7 @@ public:
      *         ("accepted", not "sent"); an lhr_err_t error code otherwise
      *         (e.g. LHR_ERR_NO_ROUTE, LHR_ERR_BUSY, LHR_ERR_TOO_LONG).
      */
-    lhr_err_t sendData(uint8_t* payload, size_t len);
+    lhr_err_t sendData(const uint8_t* payload, size_t len);
 
     /**
      * @brief Queue application data for transmission toward Home.
@@ -303,7 +303,7 @@ public:
      *         ("accepted", not "sent"); an lhr_err_t error code otherwise
      *         (e.g. LHR_ERR_NO_ROUTE, LHR_ERR_BUSY, LHR_ERR_TOO_LONG).
      */
-    lhr_err_t sendData(uint8_t* payload, size_t len, uint8_t ttl);
+    lhr_err_t sendData(const uint8_t* payload, size_t len, uint8_t ttl);
 
 
     // ------------------------------------------------------------------

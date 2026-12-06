@@ -262,11 +262,11 @@ void LighthouseReckoning::onDataReceived(LHR_DataReceivedCallback cb) {
 // Data Transmission API
 // ================================================================
 
-lhr_err_t LighthouseReckoning::sendData(uint8_t* payload, size_t len) {
+lhr_err_t LighthouseReckoning::sendData(const uint8_t* payload, size_t len) {
     return sendData(payload, len, _ttl);
 }
 
-lhr_err_t LighthouseReckoning::sendData(uint8_t* payload, size_t len, uint8_t ttl) {
+lhr_err_t LighthouseReckoning::sendData(const uint8_t* payload, size_t len, uint8_t ttl) {
     LockGuard guard(_lock);
     if (_role == LHR_ROLE_NONE)                     return LHR_ERR_NOT_CONFIGURED;      // Neither home nor node configured yet
     if (_radio == nullptr)                          return LHR_ERR_RADIO_NOT_INIT;
