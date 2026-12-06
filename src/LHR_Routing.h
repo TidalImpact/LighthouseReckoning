@@ -6,9 +6,7 @@
  * Version:    1.3.0
  * Platform:   Any (Arduino / RP2040 / ESP32)
  * Description:
- *   Neighbor table management and next-hop selection logic.
- *   Maintains per-neighbor RSSI and hop-count, and selects
- *   the best relay toward the Home node.
+ *   Neighbor entry type and neighbor-table configuration.
  *
  *
  * License:    MIT
