@@ -902,6 +902,7 @@ private:
     bool      _isAdmissibleNeighbor(uint8_t hops) const;
     lhr_err_t _updateNeighbor     (uint32_t Id, uint8_t hops, float rssi, float snr);
     bool      _removeNeighbor     (uint32_t Id);
+    void      _removeNeighborAt   (int index);
     int       _findBestNeighbor   ();
     void      _noteDataSent       (uint32_t receiverId);
     void      _noteDataAcked      (uint32_t senderId);

@@ -344,46 +344,45 @@ lhr_err_t LighthouseReckoning::_updateNeighbor(uint32_t Id, uint8_t hops, float 
         _neighbors[index].last_seen_ms = LHR_MILLIS();
         LHR_DEBUG_PRINTLN("[ROUTE] Updated neighbor 0x%08lX hops=%d rssi=%.1f snr=%.1f", (unsigned long)Id, hops, rssi, snr);
     }
-    else if (_neighborCount >= LHR_MAX_NEIGHBORS) {
-        // Table full — find the current worst entry
-        int worstIdx = 0;
-        for (int i = 1; i < _neighborCount; i++) {
-            bool worse = (_neighbors[i].hops_to_home > _neighbors[worstIdx].hops_to_home) ||
-                         (_neighbors[i].hops_to_home == _neighbors[worstIdx].hops_to_home &&
-                          _neighbors[i].rssi < _neighbors[worstIdx].rssi);
-            if (worse) worstIdx = i;
-        }
-
-        bool newIsBetter = (hops < _neighbors[worstIdx].hops_to_home) ||
-                           (hops == _neighbors[worstIdx].hops_to_home &&
-                            rssi > _neighbors[worstIdx].rssi);
-
-        if (!newIsBetter) {
-            LHR_DEBUG_PRINTLN("[ROUTE] Table full, 0x%08lX not better than worst, dropping", (unsigned long)Id);
-            return LHR_ERR_FULL_NEIGHBORS;
-        }
-
-        LHR_DEBUG_PRINTLN("[ROUTE] Evicting 0x%08lX for 0x%08lX", (unsigned long)_neighbors[worstIdx].Id, (unsigned long)Id);
-        _neighbors[worstIdx].Id           = Id;
-        _neighbors[worstIdx].hops_to_home = hops;
-        _neighbors[worstIdx].acks_sent     = 0;
-        _neighbors[worstIdx].acks_received = 0;
-        _neighbors[worstIdx].rssi         = rssi;
-        _neighbors[worstIdx].rssi_avg     = smoothLinkValue(LHR_RSSI_UNKNOWN, rssi);
-        _neighbors[worstIdx].snr_avg      = smoothLinkValue(LHR_SNR_UNKNOWN, snr);
-        _neighbors[worstIdx].last_seen_ms = LHR_MILLIS();
-    }
     else {
-        _neighbors[_neighborCount].Id           = Id;
-        _neighbors[_neighborCount].hops_to_home = hops;
-        _neighbors[_neighborCount].acks_sent     = 0;
-        _neighbors[_neighborCount].acks_received = 0;
-        _neighbors[_neighborCount].rssi         = rssi;
-        _neighbors[_neighborCount].rssi_avg     = smoothLinkValue(LHR_RSSI_UNKNOWN, rssi);
-        _neighbors[_neighborCount].snr_avg      = smoothLinkValue(LHR_SNR_UNKNOWN, snr);
-        _neighbors[_neighborCount].last_seen_ms = LHR_MILLIS();
-        LHR_DEBUG_PRINTLN("[ROUTE] New neighbor added 0x%08lX hops=%d rssi=%.1f snr=%.1f", (unsigned long)Id, hops, rssi, snr);
-        _neighborCount++;
+        int slot = _neighborCount;      // append, unless the table is full
+
+        if (_neighborCount >= LHR_MAX_NEIGHBORS) {
+            // Table full — find the current worst entry
+            int worstIdx = 0;
+            for (int i = 1; i < _neighborCount; i++) {
+                bool worse = (_neighbors[i].hops_to_home > _neighbors[worstIdx].hops_to_home) ||
+                             (_neighbors[i].hops_to_home == _neighbors[worstIdx].hops_to_home &&
+                              _neighbors[i].rssi < _neighbors[worstIdx].rssi);
+                if (worse) worstIdx = i;
+            }
+
+            bool newIsBetter = (hops < _neighbors[worstIdx].hops_to_home) ||
+                               (hops == _neighbors[worstIdx].hops_to_home &&
+                                rssi > _neighbors[worstIdx].rssi);
+
+            if (!newIsBetter) {
+                LHR_DEBUG_PRINTLN("[ROUTE] Table full, 0x%08lX not better than worst, dropping", (unsigned long)Id);
+                return LHR_ERR_FULL_NEIGHBORS;
+            }
+
+            LHR_DEBUG_PRINTLN("[ROUTE] Evicting 0x%08lX for 0x%08lX", (unsigned long)_neighbors[worstIdx].Id, (unsigned long)Id);
+            slot = worstIdx;
+        }
+
+        _neighbors[slot].Id            = Id;
+        _neighbors[slot].hops_to_home  = hops;
+        _neighbors[slot].acks_sent     = 0;
+        _neighbors[slot].acks_received = 0;
+        _neighbors[slot].rssi          = rssi;
+        _neighbors[slot].rssi_avg      = smoothLinkValue(LHR_RSSI_UNKNOWN, rssi);
+        _neighbors[slot].snr_avg       = smoothLinkValue(LHR_SNR_UNKNOWN, snr);
+        _neighbors[slot].last_seen_ms  = LHR_MILLIS();
+
+        if (slot == _neighborCount) {
+            LHR_DEBUG_PRINTLN("[ROUTE] New neighbor added 0x%08lX hops=%d rssi=%.1f snr=%.1f", (unsigned long)Id, hops, rssi, snr);
+            _neighborCount++;
+        }
     }
 
     _recomputeRoute();
@@ -395,9 +394,13 @@ bool LighthouseReckoning::_removeNeighbor(uint32_t Id) {
     if (index < 0) {
         return false;
     }
-    _neighbors[index] = _neighbors[_neighborCount - 1];     // swap-remove, same as in _pruneStaleNeighbors()
-    _neighborCount--;
+    _removeNeighborAt(index);
     return true;
+}
+
+void LighthouseReckoning::_removeNeighborAt(int index) {
+    _neighbors[index] = _neighbors[_neighborCount - 1];     // swap-remove
+    _neighborCount--;
 }
 
 // Counts one DATA transmission towards a neighbor. A resend after a lost DATA_RES counts again,
@@ -431,8 +434,7 @@ void LighthouseReckoning::_pruneStaleNeighbors() {
     for (int i = 0; i < _neighborCount; i++) {
         if (now - _neighbors[i].last_seen_ms >= timeout) {
             LHR_DEBUG_PRINTLN("[ROUTE] Neighbor 0x%08lX timed out, removing", (unsigned long)_neighbors[i].Id);
-            _neighbors[i] = _neighbors[_neighborCount - 1];  // swap-remove
-            _neighborCount--;
+            _removeNeighborAt(i);
             i--;                        // Re-check this index because the last entry was moved into this position.
             removed = true;
         }
