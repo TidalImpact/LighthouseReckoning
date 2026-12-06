@@ -27,7 +27,6 @@ void LighthouseReckoning::_reset() {
     _resetNeighborTable();
     _resetDataResState();
     _forwardLen             = 0;
-    _rxLen                  = 0;
     _packetReceived         = false;
     _working                = false;
     _beaconDue              = true;

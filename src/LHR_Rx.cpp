@@ -253,11 +253,7 @@ void LighthouseReckoning::_handleDATA(uint8_t* buf, size_t len, float rssi, floa
 
     if (_role == LHR_ROLE_HOME) {
         if (_dataReceivedCb != nullptr) {
-            // Copy into stable class buffer so the callback pointer stays valid
-            // regardless of how long the callback takes.
-            memcpy(_rxBuf, buf, len);
-            _rxLen = len;
-            _dataReceivedCb(_rxBuf, _rxLen);
+            _dataReceivedCb(buf, len);
         }
         else {
             LHR_DEBUG_PRINTLN("[DATA] Received but no callback registered, dropping");
