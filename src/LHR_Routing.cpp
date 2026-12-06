@@ -478,7 +478,7 @@ int LighthouseReckoning::_findBestNeighbor() {
     int secondIdx = -1;
 
     auto isValidParent = [this, ref](int i) -> bool {
-        if (_neighbors[i].hops_to_home >= LHR_HOPS_NO_ROUTE) {
+        if ((int)_neighbors[i].hops_to_home + 1 >= LHR_HOPS_NO_ROUTE) {
             return false;
         }
         // Not strictly closer than we were: not a valid parent.
