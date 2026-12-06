@@ -62,16 +62,6 @@ bool LighthouseReckoning::_storeNonceCounter(uint32_t counter) {
 }
 
 
-bool LighthouseReckoning::_setNonceCounter(uint32_t counter) {
-    return _storeNonceCounter(counter);
-}
-
-
-bool LighthouseReckoning::_resetNonceCounter() {
-    return _storeNonceCounter(0);
-}
-
-
 // ================================================================
 // RP2040 / Pico — EEPROM emulation
 // ================================================================
@@ -110,16 +100,6 @@ bool LighthouseReckoning::_loadNonceCounter(uint32_t* counter) {
 bool LighthouseReckoning::_storeNonceCounter(uint32_t counter) {
     EEPROM.put(COUNTER_ADDR, counter);
     return EEPROM.commit();
-}
-
-
-bool LighthouseReckoning::_setNonceCounter(uint32_t counter) {
-    return _storeNonceCounter(counter);
-}
-
-
-bool LighthouseReckoning::_resetNonceCounter() {
-    return _storeNonceCounter(0);
 }
 
 
@@ -177,15 +157,6 @@ bool LighthouseReckoning::_storeNonceCounter(uint32_t counter) {
 
     return written == sizeof(counter);
 }
-
-bool LighthouseReckoning::_setNonceCounter(uint32_t counter) {
-    return _storeNonceCounter(counter);
-}
-
-bool LighthouseReckoning::_resetNonceCounter() {
-    return _storeNonceCounter(0);
-}
-
 
 #endif // board selection
 

@@ -1063,19 +1063,6 @@ private:
          */
         bool _storeNonceCounter(uint32_t counter);
 
-        /**
-         * @brief Set the nonce counter to a specific value and store it.
-         * @param counter New value.
-         * @return true on success.
-         */
-        bool _setNonceCounter(uint32_t counter);
-
-        /**
-         * @brief Reset the nonce counter to 0 and store it.
-         * @return true on success.
-         */
-        bool _resetNonceCounter();
-
     #endif // LHR_ENCRYPTION_SUPPORTED
 
 
