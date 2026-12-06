@@ -84,38 +84,6 @@
 
 
 // ================================================================
-// Platform Abstraction — Critical Sections
-// ================================================================
-
-#if defined(ESP_PLATFORM)
-
-  #define LHR_ENTER_CRITICAL() noInterrupts()
-  #define LHR_EXIT_CRITICAL()  interrupts()
-
-#elif defined(ARDUINO_ARCH_RP2040)
-
-  #define LHR_ENTER_CRITICAL() noInterrupts()
-  #define LHR_EXIT_CRITICAL()  interrupts()
-
-#elif defined(STM32F1xx) || defined(STM32F4xx)
-
-  #define LHR_ENTER_CRITICAL() __disable_irq()
-  #define LHR_EXIT_CRITICAL()  __enable_irq()
-
-#elif defined(ARDUINO)
-
-  #define LHR_ENTER_CRITICAL() noInterrupts()
-  #define LHR_EXIT_CRITICAL()  interrupts()
-
-#else
-
-  #define LHR_ENTER_CRITICAL()
-  #define LHR_EXIT_CRITICAL()
-
-#endif
-
-
-// ================================================================
 // Protocol Constants — Node / Routing Sentinels
 // ================================================================
 
