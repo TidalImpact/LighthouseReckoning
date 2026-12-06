@@ -209,7 +209,7 @@ originating Node and left unchanged by every relay.
 
 > **Reference implementation:** backed by a per-instance `uint8_t` counter
 > (`_currentSeqNum`, initialized to 0 and not stored, so it starts at 0
-> again after a restart; see §2.9), post-incremented on every locally
+> again after a restart; see `PROTOCOL.md` §2.6), post-incremented on every locally
 > originated DATA packet. Relayed packets are forwarded via a raw copy of
 > the received buffer, so the Sequence Number byte is never rewritten
 > during relaying — only Sender ID and Receiver ID are.
@@ -308,7 +308,8 @@ devices share a single 128-bit AES Pre-Shared Key (PSK).
 > `enableEncryption(true)` activates it but fails with `LHR_ERR_NO_KEY_SET`
 > if no key has been set yet, and with `LHR_ERR_STORE_NOT_INIT` or
 > `LHR_ERR_STORE_WRITE_FAIL` if the Nonce Counter storage cannot be opened
-> or written. It may be called repeatedly. `enableEncryption(false)`
+> or written, and, on nRF52, with `LHR_ERR_STORE_READ_FAIL` if a stored
+> Nonce Counter exists but cannot be read. It may be called repeatedly. `enableEncryption(false)`
 > always succeeds. Current state is queryable via `isEncryptionEnabled()`.
 
 ### 2.11 Nonce
@@ -441,7 +442,9 @@ Home, potentially across multiple relayed hops.
 > minimum spacing, and without touching `_ndatPending` or
 > `_lastAdvertisedHops`. Like `_sendDATARES()`, it is not retried if the
 > transmission fails, for example because the channel is busy. If a
-> forwarded packet has no next hop at the time of transmission,m
+> forwarded packet has no next hop at the time of transmission,
+> `_forwardDataPacket()` returns without transmitting, and the retry state
+> machine continues.
 
 **Field meanings, reception, and forwarding behavior:** as specified in
 `PROTOCOL.md` §3.1 — unchanged here, since this behavior is part of the
@@ -888,8 +891,9 @@ protocol itself.
 > requires an `update()` call. It returns `0` whenever immediate action is
 > required (e.g. a pending radio IRQ, an already-due beacon, or a DATA
 > packet that is queued but not yet transmitted). While a DATA_RES is
-> awaited, it also accounts for a pending NDAT advertising 255, and without
-> a route it includes the end of the hold-down window. It returns
+> awaited, it also accounts for a pending NDAT advertising 255. Otherwise,
+> while the hold-down window is active and there is no route, it includes the
+> end of the window. It returns
 > `LHR_NEXT_UPDATE_UNKNOWN` (`0xFFFFFFFF`) when the role is not configured
 > or nothing is scheduled. This does not account for any application-level
 > send interval — callers combining it with their own periodic send timer
@@ -933,7 +937,7 @@ As specified in PROTOCOL.md §10 (packet format 1.1.0 extends 1.0.0 with optiona
 > the packet format version, via `LHR_VERSION_MAJOR`/`MINOR`/`PATCH`
 > (1.4.0 for the release described here) and exposed at runtime through
 > `library_version()` and `getVersionString()`. The release changes routing
-> behavior only; packet formats and the wire format version are unchanged.
+> and retry behavior and adds link diagnostics; packet formats and the wire format version are unchanged.
 > An experimental per-hop metadata extension exists
 > alongside the stable packet formats — see
 > [Appendix E](#16-appendix-e--testing-and-debug-features).
@@ -1081,11 +1085,11 @@ reference implementation's own API-level status and error reporting.
 | `LHR_ERR_NO_KEY_SET` | 13 | `enableEncryption(true)` called before `setEncryptionKey()`. |
 | `LHR_ERR_ENCRYPT_FAIL` | 14 | Underlying AES-128-CCM encrypt operation failed. |
 | `LHR_ERR_DECRYPT_FAIL` | 15 | Underlying AES-128-CCM decrypt operation failed. |
-| `LHR_ERR_AUTH_FAIL` | 16 | MIC verification failed — packet tampered with or wrong key. |
+| `LHR_ERR_AUTH_FAIL` | 16 | Returned only if `LHR_NONCE_UPPER_BYTE_MAX_ATTEMPTS` is 0 (misconfiguration). |
 | `LHR_ERR_NONCE_EXHAUSTED` | 17 | Nonce Counter within `LHR_NONCE_BATCH_SIZE` of `LHR_NONCE_COUNTER_MAX`; the packet is not built. Logged only. |
 | `LHR_ERR_STORE_NOT_INIT` | 18 | Nonce-counter storage backend was not opened before use. |
 | `LHR_ERR_STORE_WRITE_FAIL` | 19 | NVS/EEPROM write for the Nonce Counter failed. |
-| `LHR_ERR_STORE_READ_FAIL` | 20 | NVS/EEPROM read for the Nonce Counter failed. |
+| `LHR_ERR_STORE_READ_FAIL` | 20 | Nonce-counter file exists but could not be read (nRF52 only); `enableEncryption(true)` fails and encryption stays off. |
 
 ### `lhr_tx_result` — transmission attempt outcomes
 
@@ -1112,7 +1116,7 @@ reference implementation's own API-level status and error reporting.
 | `LHR_UPDATE_TX_BEACON_SEND` | 8 | Beacon sent (NDAT or RFCN). |
 | `LHR_UPDATE_TX_RESEND` | 9 | The retry state machine started a transmission (initial send, resend, or RFCN). |
 | `LHR_UPDATE_TX_NDAT` | 10 | A scheduled NDAT was sent (reply to RFCN, reactive, or route-lost). The periodic beacon is reported as `LHR_UPDATE_TX_BEACON_SEND` instead. |
-| `LHR_UPDATE_TX_ERROR` | 11 | Radio reported a transmit failure. |
+| `LHR_UPDATE_TX_ERROR` | 11 | Radio reported a transmit failure, the TX watchdog expired, or a scheduled NDAT could not be built or transmitted. |
 | `LHR_UPDATE_NOT_CONFIGURED` | 12 | Setup was not completed before use. |
 | `LHR_UPDATE_TX_DATA_CONFIRMED` | 13 | DATA_RES matched pending ack — hop confirmed. |
 | `LHR_UPDATE_TX_DATA_FAILED` | 14 | Retries exhausted; packet dropped. |
@@ -1209,7 +1213,7 @@ typedef void (*LHR_DataReceivedCallback)(uint8_t* buf, size_t len);
 | Method | Description |
 |---|---|
 | `static int library_version(int& major, int& minor, int& patch)` | Library version as separate integers. Always returns 0. |
-| `static const char* getVersionString()` | Library version as a string (e.g. `"1.1.0"`). |
+| `static const char* getVersionString()` | Library version as a string (e.g. `"1.4.0"`). |
 | `lhr_init_result_t beginAsHome(PhysicalLayer* radio, uint32_t deviceId)` | Initializes this device as Home. Resets all internal state. |
 | `lhr_init_result_t beginAsNode(PhysicalLayer* radio, uint32_t deviceId)` | Initializes this device as a Sensor/Relay Node. Resets all internal state and marks a beacon as due; the first `update()` call broadcasts an RFCN. |
 | `void setTTL(uint8_t ttl)` | Sets the default TTL for outgoing DATA packets. |
@@ -1265,6 +1269,8 @@ least 2 hops from Home. Intended for exercising multi-hop paths of a
 specific minimum length during testing without physically separating
 devices.
 
+- A Hop Count of 255 passes the filter, so a refusal or route-lost NDAT
+  from a known neighbor is still processed.
 - Default: `0` (no filtering, normal behavior).
 - Has no effect on a Node operating as Home.
 - Does not retroactively affect already-stored neighbor entries — set
