@@ -49,7 +49,7 @@ lhr_update_result_t LighthouseReckoning::_checkLoraData() {
         return LHR_UPDATE_RX_ERROR;
     }
 
-    LHR_DEBUG_PRINTLN("[RX] Packet received, len=%d", len);
+    LHR_DEBUG_PRINTLN("[RX] Packet received, len=%u", (unsigned)len);
 
     if (buf[0] != LHR_START_BYTE) {
         LHR_DEBUG_PRINTLN("[RX] Invalid start byte: 0x%02X", buf[0]);
@@ -69,7 +69,7 @@ lhr_update_result_t LighthouseReckoning::_checkLoraData() {
                 }
             #endif // LHR_ENCRYPTION_SUPPORTED
             if (len < minDataLen) {
-                LHR_DEBUG_PRINTLN("[RX] DATA too short: %d", len);
+                LHR_DEBUG_PRINTLN("[RX] DATA too short: %u", (unsigned)len);
                 break;
             }
             if (_waitingForDataRes) {
@@ -91,7 +91,7 @@ lhr_update_result_t LighthouseReckoning::_checkLoraData() {
                 }
             #endif // LHR_ENCRYPTION_SUPPORTED
             if (len != expectedNdatLen) {
-                LHR_DEBUG_PRINTLN("[RX] NDAT wrong length: %d", len);
+                LHR_DEBUG_PRINTLN("[RX] NDAT wrong length: %u", (unsigned)len);
                 break;
             }
             if (_role == LHR_ROLE_HOME) {
@@ -112,7 +112,7 @@ lhr_update_result_t LighthouseReckoning::_checkLoraData() {
                 }
             #endif // LHR_ENCRYPTION_SUPPORTED
             if (len != expectedRfcnLen) {
-                LHR_DEBUG_PRINTLN("[RX] RFCN wrong length: %d", len);
+                LHR_DEBUG_PRINTLN("[RX] RFCN wrong length: %u", (unsigned)len);
                 break;
             }
             _handleRFCN(buf, len);
@@ -128,7 +128,7 @@ lhr_update_result_t LighthouseReckoning::_checkLoraData() {
                 }
             #endif // LHR_ENCRYPTION_SUPPORTED
             if (len != expectedDataResLen) {
-                LHR_DEBUG_PRINTLN("[RX] DATA_RES wrong length: %d", len);
+                LHR_DEBUG_PRINTLN("[RX] DATA_RES wrong length: %u", (unsigned)len);
                 break;
             }
             if (_waitingForDataRes) {
