@@ -474,15 +474,16 @@ int LighthouseReckoning::_findBestNeighbor() {
     // valid parent (it may be routing through us), so it is skipped here.
     const uint8_t ref = _hopsToHome;
 
-    if (_neighborCount == 0) {
-        _bestNeighborId       = 0;
-        _secondBestNeighborId = 0;
-        _hopsToHome           = LHR_HOPS_NO_ROUTE;
-        return -1;
-    }
-
     int bestIdx   = -1;
     int secondIdx = -1;
+
+    auto isValidParent = [this, ref](int i) -> bool {
+        if (_neighbors[i].hops_to_home >= LHR_HOPS_NO_ROUTE) {
+            return false;
+        }
+        // Not strictly closer than we were: not a valid parent.
+        return ref == LHR_HOPS_NO_ROUTE || _neighbors[i].hops_to_home < ref;
+    };
 
     auto isBetter = [this](int a, int b) -> bool {
         if (_neighbors[a].hops_to_home != _neighbors[b].hops_to_home) {
@@ -499,12 +500,8 @@ int LighthouseReckoning::_findBestNeighbor() {
     // the neighbor table just to find the runner-up.
     for (int i = 0; i < _neighborCount; i++) {
 
-        if (_neighbors[i].hops_to_home >= LHR_HOPS_NO_ROUTE) {
+        if (!isValidParent(i)) {
             continue;
-        }
-
-        if (ref != LHR_HOPS_NO_ROUTE && _neighbors[i].hops_to_home >= ref) {
-            continue;       // not strictly closer than we were: not a valid parent
         }
 
         if (bestIdx == -1) {
