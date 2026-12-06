@@ -65,7 +65,10 @@ lhr_err_t LighthouseReckoning::_initNonceCounter() {
         return LHR_ERR_STORE_NOT_INIT;
     }
 
-    _loadNonceCounter(&_encryptionNonceCounter);   // sets to 0 on first run
+    lhr_err_t err = _loadNonceCounter(&_encryptionNonceCounter);   // sets to 0 on first run
+    if (err != LHR_OK) {
+        return err;
+    }
 
     _encryptionNonceReserved = _encryptionNonceCounter + LHR_NONCE_BATCH_SIZE;
 

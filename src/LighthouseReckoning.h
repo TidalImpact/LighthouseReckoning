@@ -1053,9 +1053,11 @@ private:
         /**
          * @brief Load the 32-bit nonce counter from permanent storage.
          * @param counter Output: loaded value (set to 0 on first run).
-         * @return true if a stored value was found, false on first run.
+         * @return LHR_OK if a value was loaded or none is stored yet,
+         *         LHR_ERR_STORE_READ_FAIL if a stored value exists but cannot
+         *         be read (nRF52 only), LHR_ERR_ARGS if counter is null.
          */
-        bool _loadNonceCounter(uint32_t* counter);
+        lhr_err_t _loadNonceCounter(uint32_t* counter);
 
         /**
          * @brief Store the 32-bit nonce counter permanently.

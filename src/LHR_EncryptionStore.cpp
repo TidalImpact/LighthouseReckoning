@@ -42,18 +42,18 @@ bool LighthouseReckoning::_storageInit() {
 }
 
 
-bool LighthouseReckoning::_loadNonceCounter(uint32_t* counter) {
+lhr_err_t LighthouseReckoning::_loadNonceCounter(uint32_t* counter) {
     if (counter == nullptr) {
-        return false;
+        return LHR_ERR_ARGS;
     }
 
     if (!prefs.isKey(NVS_KEY)) {
         *counter = 0;
-        return false;
+        return LHR_OK;
     }
 
     *counter = prefs.getUInt(NVS_KEY, 0);
-    return true;
+    return LHR_OK;
 }
 
 
@@ -80,9 +80,9 @@ bool LighthouseReckoning::_storageInit() {
 }
 
 
-bool LighthouseReckoning::_loadNonceCounter(uint32_t* counter) {
+lhr_err_t LighthouseReckoning::_loadNonceCounter(uint32_t* counter) {
     if (counter == nullptr) {
-        return false;
+        return LHR_ERR_ARGS;
     }
 
     EEPROM.get(COUNTER_ADDR, *counter);
@@ -90,10 +90,9 @@ bool LighthouseReckoning::_loadNonceCounter(uint32_t* counter) {
     // 0xFFFFFFFF = erased/uninitialised flash pattern → treat as "no value stored yet"
     if (*counter == 0xFFFFFFFFUL) {
         *counter = 0;
-        return false;
     }
 
-    return true;
+    return LHR_OK;
 }
 
 
@@ -121,28 +120,33 @@ bool LighthouseReckoning::_storageInit() {
     return InternalFS.begin();
 }
 
-bool LighthouseReckoning::_loadNonceCounter(uint32_t* counter) {
+lhr_err_t LighthouseReckoning::_loadNonceCounter(uint32_t* counter) {
     if (counter == nullptr) {
-        return false;
+        return LHR_ERR_ARGS;
     }
 
     *counter = 0;
 
+    if (!InternalFS.exists(NONCE_FILE)) {
+        return LHR_OK;   // no file yet → "no value stored yet"
+    }
+
     File file(InternalFS);
     if (!file.open(NONCE_FILE, FILE_O_READ)) {
-        return false;   // no file yet → "no value stored yet"
+        return LHR_ERR_STORE_READ_FAIL;
     }
 
     uint32_t value = 0;
     int bytesRead = file.read(reinterpret_cast<uint8_t*>(&value), sizeof(value));
     file.close();
 
+    // An unreadable or invalid counter must not restart at 0 (nonce reuse).
     if (bytesRead != (int)sizeof(value) || value == 0xFFFFFFFFUL) {
-        return false;
+        return LHR_ERR_STORE_READ_FAIL;
     }
 
     *counter = value;
-    return true;
+    return LHR_OK;
 }
 
 bool LighthouseReckoning::_storeNonceCounter(uint32_t counter) {
