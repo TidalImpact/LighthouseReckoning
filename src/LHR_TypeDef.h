@@ -245,7 +245,7 @@ typedef enum lhr_err : uint8_t {
     LHR_ERR_NO_ROUTE              =  2,   // No neighbor known yet
     LHR_ERR_BUSY                  =  3,   // Waiting for DATA_RES, can't send now
     LHR_ERR_ARGS                  =  4,   // Null pointer or zero length passed
-    LHR_ERR_EXTERNAL              =  5,   // External error (e.g. radio send failed)
+    LHR_ERR_EXTERNAL              =  5,   // Reserved, currently never returned
     LHR_ERR_FULL_NEIGHBORS        =  6,   // Neighbor table is full, can't add new neighbor
     LHR_ERR_RADIO_NOT_INIT        =  7,   // Radio not initialized
     LHR_ERR_ZERO_TTL              =  8,   // TTL is zero, can't send packet
@@ -258,7 +258,7 @@ typedef enum lhr_err : uint8_t {
     LHR_ERR_NO_KEY_SET            =  13,  // enableEncryption() called before setEncryptionKey()
     LHR_ERR_ENCRYPT_FAIL          =  14,  // Underlying encrypt operation failed
     LHR_ERR_DECRYPT_FAIL          =  15,  // Underlying decrypt operation failed
-    LHR_ERR_AUTH_FAIL             =  16,  // Auth tag mismatch — packet rejected (tampered or wrong key)
+    LHR_ERR_AUTH_FAIL             =  16,  // Reserved: only returned if LHR_NONCE_UPPER_BYTE_MAX_ATTEMPTS is 0
     LHR_ERR_NONCE_EXHAUSTED       =  17,  // Nonce counter reached its maximum value
 
     // --- Encryption Storage / LHR_EncryptionStore ---
@@ -282,13 +282,13 @@ typedef enum lhr_update_result : uint8_t {
     LHR_UPDATE_RX_NDAT                = 2,  // NDAT packet received, neighbor table updated
     LHR_UPDATE_RX_RFCN                = 3,  // RFCN received, NDAT sent in response
     LHR_UPDATE_RX_DATARES             = 4,  // DATA_RES received but did not confirm the outstanding transmission (wrong Receiver ID or wrong Sequence Number)
-    LHR_UPDATE_RX_ERROR               = 5,  // External error (e.g. radio send failed)
+    LHR_UPDATE_RX_ERROR               = 5,  // Radio read error while fetching a received packet
     LHR_UPDATE_TX_COMPLETE            = 6,  // Data packet successfully sent
-    LHR_UPDATE_TX_BEACON_SCHEDULED    = 7,  // Beacon scheduled for later transmission
+    LHR_UPDATE_TX_BEACON_SCHEDULED    = 7,  // Reserved, currently never returned
     LHR_UPDATE_TX_BEACON_SEND         = 8,  // Beacon sent (NDAT or RFCN)
     LHR_UPDATE_TX_RESEND              = 9,  // Packet resent after timeout
     LHR_UPDATE_TX_NDAT                = 10, // NDAT sent after receiving RFCN
-    LHR_UPDATE_TX_ERROR               = 11, // Radio reported a transmit failure
+    LHR_UPDATE_TX_ERROR               = 11, // Transmit failed (radio error, TX watchdog, or NDAT could not be built/sent)
     LHR_UPDATE_NOT_CONFIGURED         = 12, // begin() was not called before use
     LHR_UPDATE_TX_DATA_CONFIRMED      = 13, // DATA_RES matched pending ack — hop confirmed
     LHR_UPDATE_TX_DATA_FAILED         = 14, // Retries exhausted, packet dropped

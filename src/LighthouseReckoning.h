@@ -199,6 +199,10 @@ public:
      * @brief Set how often this node broadcasts NDAT (or RFCN, if no route is known).
      * @param intervalMs Beacon interval in milliseconds.
      *                    Default: LHR_DEFAULT_BEACON_INTERVAL_MS (60000 ms).
+     * @note A neighbor is dropped after LHR_NEIGHBOR_TIMEOUT_BEACONS (3) times
+     *       this node's own interval without a beacon, so nodes with clearly
+     *       different intervals can drop each other from their tables.
+     *       Stale neighbors are only pruned when a beacon is sent.
      * @warning Configure the beacon interval for your deployment. Short intervals increase beacon traffic, consuming more airtime and duty-cycle budget if enabled.
      */
     void setBeaconInterval(unsigned long intervalMs);
@@ -423,7 +427,9 @@ public:
      * @brief Returns the time in milliseconds until update() must be called again.
      *
      * @return Milliseconds until the next scheduled event, or 0 if update()
-     *         should be called immediately (e.g. a pending IRQ).
+     *         should be called immediately (e.g. a pending IRQ), or
+     *         LHR_NEXT_UPDATE_UNKNOWN if the role is not configured or
+     *         nothing is scheduled.
      *
      * @note Relevant only for applications that sleep between update() calls
      *       to save power. In a standard polling loop, update() can simply
@@ -436,13 +442,6 @@ public:
     // Callbacks
     // ------------------------------------------------------------------
 
-    // Register callback — fired on Home node when a DATA packet arrives.
-    //   buf : pointer to the internal RX buffer (valid only during callback)
-    //   len : total packet length including header
-    // Use buf + LHR_DATA_OFFSET_PAYLOAD to access payload.
-    // Use len  - LHR_DATA_HEADER_LEN    for payload length.
-    // NOTE: buf is only valid for the duration of the callback.
-    //       Copy any data you need before returning.
     /**
      * @brief Register a callback invoked whenever this node (acting as
      *        Home) receives a DATA packet addressed to it.
@@ -450,8 +449,11 @@ public:
      * Only relevant when initialized via beginAsHome() — Node-role
      * instances forward DATA packets instead of delivering them locally.
      *
-     * @param cb Callback receiving a pointer to the packet buffer and its length.
-     *           The buffer is only valid for the duration of the callback call.
+     * @param cb Callback receiving a pointer to the packet buffer and its length
+     *           (header included). The buffer is only valid for the duration
+     *           of the callback call, copy what you need before returning.
+     *           Payload: buf + LHR_DATA_OFFSET_PAYLOAD,
+     *           payload length: len - LHR_DATA_HEADER_LEN.
      */
     void onDataReceived(LHR_DataReceivedCallback cb);
     
@@ -487,6 +489,10 @@ public:
          * @return LHR_OK on success.
          *         LHR_ERR_NO_KEY_SET if enabling was requested but no key
          *         has been set yet.
+         *         LHR_ERR_STORE_NOT_INIT or LHR_ERR_STORE_WRITE_FAIL if the nonce counter
+         *         storage cannot be opened or written.
+         *         LHR_ERR_STORE_READ_FAIL (nRF52 only) if a stored nonce counter exists
+         *         but cannot be read; encryption then stays disabled.
          */
         lhr_err_t   enableEncryption(bool state);
 

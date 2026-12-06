@@ -592,7 +592,7 @@ void LighthouseReckoning::printNeighborTable() {
 // ================================================================
 
 void LighthouseReckoning::_sendNdatIfNeeded() {
-    if (_role != LHR_ROLE_NODE) return;                                             // Home nodes always have a fixed hopsToHome value of 0 and can´t change
+    if (_role != LHR_ROLE_NODE) return;                                             // Home nodes always have a fixed hopsToHome value of 0 and can't change
     if (_hopsToHome == _lastAdvertisedHops) return;                                 // Only advertise when the route changed.
     unsigned long now = LHR_MILLIS();
     if (now - _lastTriggeredNdatMs < _minTriggeredUpdateGapMs) {           // Limit triggered NDAT updates to avoid unnecessary airtime usage.
