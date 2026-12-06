@@ -50,6 +50,11 @@ void LighthouseReckoning::_reset() {
     for (auto& e : _seenPackets) {
         e = {};
     }
+#if LHR_ENCRYPTION_SUPPORTED
+    for (auto& e : _replayTable) {
+        e = {};
+    }
+#endif
 #ifdef LHR_ENABLE_OWN_DATA_BUFFER
     _ownDataPending         = false;
 #endif

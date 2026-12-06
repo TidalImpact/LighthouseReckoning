@@ -157,6 +157,11 @@ constexpr uint8_t LHR_SEEN_CACHE_SIZE = 8;
 // in LHR_Rx.cpp). 8 entries covers typical retry bursts; increase if
 // many concurrent senders are expected to produce overlapping retries.
 
+constexpr uint8_t LHR_REPLAY_TABLE_SIZE = 16;
+// Number of senders whose last nonce counter is remembered for replay
+// protection (encrypted mode only, 12 bytes per entry). When full, the
+// least recently seen sender is replaced.
+
 constexpr unsigned long LHR_NEXT_UPDATE_UNKNOWN = 0xFFFFFFFFUL;
 // Sentinel returned by getNextUpdateInMs() when no event is scheduled
 // yet (e.g. before begin*() has been called).
@@ -260,6 +265,7 @@ typedef enum lhr_err : uint8_t {
     LHR_ERR_STORE_NOT_INIT        =  18,  // _storageInit() not called before use
     LHR_ERR_STORE_WRITE_FAIL      =  19,  // NVS/EEPROM/Flash write failed
     LHR_ERR_STORE_READ_FAIL       =  20,  // NVS/EEPROM/Flash read failed
+    LHR_ERR_REPLAY                =  21,  // Valid MIC, but nonce counter not newer than the last one from this sender
 } lhr_err_t;
 
 typedef enum lhr_tx_result : uint8_t {

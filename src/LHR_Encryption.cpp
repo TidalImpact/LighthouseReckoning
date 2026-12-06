@@ -52,6 +52,9 @@ lhr_err_t LighthouseReckoning::setEncryptionKey(const uint8_t* key, size_t len){
     } 
     memcpy(_encryptionKey, key, LHR_AES_KEY_LEN);
     _encryptionKeySet = true;
+    for (auto& e : _replayTable) {
+        e = {};
+    }
     return LHR_OK;
 }
 
@@ -182,11 +185,59 @@ lhr_err_t LighthouseReckoning::_ccmDecryptTryUpperByte(uint8_t* nonce,
 
         err = _ccmDecrypt(nonce, aad, aadLen, ciphertext, len, tag, outPlaintext);
         if (err == LHR_OK) {
-            break;
+            return _checkReplay(nonce);
         }
     }
 
     return err;
+}
+
+void LighthouseReckoning::setReplayProtection(bool enabled) {
+    LockGuard guard(_lock);
+    if (enabled && !_replayProtection) {
+        for (auto& e : _replayTable) {
+            e = {};
+        }
+    }
+    _replayProtection = enabled;
+}
+
+lhr_err_t LighthouseReckoning::_checkReplay(const uint8_t* nonce) {
+    if (!_replayProtection) {
+        return LHR_OK;
+    }
+
+    uint32_t senderId = ((uint32_t)nonce[LHR_NONCE_OFFSET_DEVICEID + 0] << 24) |
+                        ((uint32_t)nonce[LHR_NONCE_OFFSET_DEVICEID + 1] << 16) |
+                        ((uint32_t)nonce[LHR_NONCE_OFFSET_DEVICEID + 2] <<  8) |
+                         (uint32_t)nonce[LHR_NONCE_OFFSET_DEVICEID + 3];
+    uint32_t counter  = ((uint32_t)nonce[LHR_NONCE_OFFSET_NONCE_COUNTER + 0] << 24) |
+                        ((uint32_t)nonce[LHR_NONCE_OFFSET_NONCE_COUNTER + 1] << 16) |
+                        ((uint32_t)nonce[LHR_NONCE_OFFSET_NONCE_COUNTER + 2] <<  8) |
+                         (uint32_t)nonce[LHR_NONCE_OFFSET_NONCE_COUNTER + 3];
+
+    lhr_replay_entry_t* slot = nullptr;     // unused entry, else the least recently seen one
+
+    for (auto& e : _replayTable) {
+        if (e.stamp != 0 && e.senderId == senderId) {
+            if (counter <= e.counter) {
+                LHR_DEBUG_PRINTLN("[ENC] Replay from 0x%08X (counter %lu <= %lu)",
+                                  senderId, (unsigned long)counter, (unsigned long)e.counter);
+                return LHR_ERR_REPLAY;
+            }
+            slot = &e;
+            break;
+        }
+        if (slot == nullptr || e.stamp < slot->stamp) {
+            slot = &e;
+        }
+    }
+
+    slot->senderId = senderId;
+    slot->counter  = counter;
+    if (++_replayClock == 0) ++_replayClock;
+    slot->stamp    = _replayClock;
+    return LHR_OK;
 }
 
 #endif // LHR_ENCRYPTION_SUPPORTED

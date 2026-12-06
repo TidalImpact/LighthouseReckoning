@@ -497,6 +497,19 @@ public:
          */ 
         bool        isEncryptionEnabled() const {return _encryptionEnabled;}
 
+        /**
+         * @brief Enable or disable the replay check for incoming encrypted packets.
+         *
+         * Enabled by default. When enabled, a packet whose nonce counter is not
+         * newer than the last one seen from the same sender is rejected
+         * (LHR_ERR_REPLAY). Disable it on a receiver if a sender is wrongly
+         * rejected, e.g. after its nonce storage was lost. The MIC is verified
+         * either way. Enabling clears the remembered counters. Not persisted.
+         *
+         * @param enabled true to check for replays, false to skip the check.
+         */
+        void        setReplayProtection(bool enabled);
+
     #endif // LHR_ENCRYPTION_SUPPORTED
 
     // ------------------------------------------------------------------
@@ -760,6 +773,22 @@ private:
         uint8_t  _encryptionKey[LHR_AES_KEY_LEN] = {};
         uint32_t _encryptionNonceCounter  = 0;
         uint32_t _encryptionNonceReserved = 0;
+
+        struct lhr_replay_entry_t {
+            uint32_t senderId;
+            uint32_t counter;
+            uint32_t stamp;     // 0 = unused, otherwise last-seen order
+        };
+        lhr_replay_entry_t _replayTable[LHR_REPLAY_TABLE_SIZE] = {};
+        bool               _replayProtection = true;
+        uint32_t           _replayClock = 0;
+
+        /**
+         * @brief Replay check on a nonce whose MIC was already verified.
+         * @return LHR_OK and records the counter if it is newer than the last one
+         *         from this sender (or the sender is new), LHR_ERR_REPLAY otherwise.
+         */
+        lhr_err_t _checkReplay(const uint8_t* nonce);
 
     #endif // LHR_ENCRYPTION_SUPPORTED
 
