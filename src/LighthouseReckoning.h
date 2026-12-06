@@ -757,9 +757,9 @@ private:
 
         bool     _encryptionEnabled = false;
         bool     _encryptionKeySet  = false;
-        uint8_t  _encryptionKey[16];
-        uint32_t _encryptionNonceCounter;
-        uint32_t _encryptionNonceReserved;
+        uint8_t  _encryptionKey[LHR_AES_KEY_LEN] = {};
+        uint32_t _encryptionNonceCounter  = 0;
+        uint32_t _encryptionNonceReserved = 0;
 
     #endif // LHR_ENCRYPTION_SUPPORTED
 
