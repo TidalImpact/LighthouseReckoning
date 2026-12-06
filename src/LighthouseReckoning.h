@@ -59,10 +59,6 @@
 #include "LHR_TypeDef.h"
 #include "LHR_Packet.h"
 #include "LHR_Routing.h"
-#include "LHR_Tx.h"
-#include "LHR_Rx.h"
-#include "LHR_Encryption.h"
-#include "LHR_EncryptionStore.h"
 
 #if LHR_ENCRYPTION_SUPPORTED
   #include "aes128_ccm_backend/aes128_ccm.h"
