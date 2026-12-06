@@ -352,6 +352,29 @@ monotonic counter, per `PROTOCOL.md` §2.11.
 > because the packet is encrypted when it is transmitted. The error is
 > visible only in debug output, except that `update()` returns
 > `LHR_UPDATE_TX_ERROR` when a scheduled NDAT could not be built.
+>
+> **Replay check (reference implementation, not part of the wire format):**
+> once a packet's MIC is verified, `_checkReplay()` compares the full 32-bit
+> Nonce Counter (High-Byte Search result plus the 3 wire bytes) with the last
+> counter accepted from the same Sender ID. A counter that is not greater is
+> rejected with `LHR_ERR_REPLAY` and handled like a failed decryption. All four
+> encrypted packet types are covered because they share one counter. The last
+> counters are held in a RAM table of `LHR_REPLAY_TABLE_SIZE` (16) entries; a
+> sender not yet in the table is accepted, and when the table is full the least
+> recently seen sender is replaced. The check is enabled by default and can be
+> switched with `setReplayProtection(bool)`, and the setting is not persisted.
+> The table is cleared when the check is switched from off to on, when a new
+> key is set with `setEncryptionKey()`, and by `beginAsHome()`/`beginAsNode()`.
+> It is only updated after successful authentication.
+>
+> Limits: the table is not persisted, so after a restart of the receiver a
+> recorded packet is accepted once; a sender that was evicted from the table is
+> unprotected until it is seen again; packets that are captured and delivered
+> late (not repeated) are not detected; a sender whose Nonce Counter restarts
+> lower (Full-Erase, lost nonce storage) is rejected until its counter exceeds
+> the stored value, the receiver restarts, or the check is switched off and on
+> again. After such a reset the PSK must be changed anyway, because Nonce values
+> would be reused.
 
 ---
 
@@ -923,6 +946,10 @@ distribution/rotation mechanism).
 > §9.3/§10, must do so identically and with the identical key on every
 > device in the network.
 >
+> In Encrypted mode the reference implementation adds a replay check on the
+> Nonce Counter (see §2.11). It is not part of the wire format, it is limited as
+> described there, and it can be switched off with `setReplayProtection(false)`.
+>
 > The receive callback registered with `onDataReceived()` is invoked from
 > inside `update()` while the library's internal lock is held. It should
 > return quickly and must not call `update()` itself.
@@ -937,7 +964,8 @@ As specified in PROTOCOL.md §10 (packet format 1.1.0 extends 1.0.0 with optiona
 > the packet format version, via `LHR_VERSION_MAJOR`/`MINOR`/`PATCH`
 > (1.4.0 for the release described here) and exposed at runtime through
 > `library_version()` and `getVersionString()`. The release changes routing
-> and retry behavior and adds link diagnostics; packet formats and the wire format version are unchanged.
+> and retry behavior and adds link diagnostics and a replay check for encrypted packets;
+> packet formats and the wire format version are unchanged.
 > An experimental per-hop metadata extension exists
 > alongside the stable packet formats — see
 > [Appendix E](#16-appendix-e--testing-and-debug-features).
@@ -1090,6 +1118,7 @@ reference implementation's own API-level status and error reporting.
 | `LHR_ERR_STORE_NOT_INIT` | 18 | Nonce-counter storage backend was not opened before use. |
 | `LHR_ERR_STORE_WRITE_FAIL` | 19 | NVS/EEPROM write for the Nonce Counter failed. |
 | `LHR_ERR_STORE_READ_FAIL` | 20 | Nonce-counter file exists but could not be read (nRF52 only); `enableEncryption(true)` fails and encryption stays off. |
+| `LHR_ERR_REPLAY` | 21 | MIC valid, but the Nonce Counter is not greater than the last one accepted from this sender (replay check, §2.11). Handled like a failed decryption; visible only in debug output. |
 
 ### `lhr_tx_result` — transmission attempt outcomes
 
@@ -1175,6 +1204,7 @@ All values below are configurable defaults in the reference implementation
 | `LHR_NONCE_COUNTER_MAX` | ≈1.68 × 10⁸ | *(derived)* | `((LHR_NONCE_UPPER_BYTE_MAX_ATTEMPTS − 1) << 24) \| 0x00FFFFFF`. |
 | `LHR_MAX_PAYLOAD_ENC` | 232 bytes | *(derived)* | `LORA_PHY_MAX_PACKET_SIZE` − 23-byte encrypted DATA header. |
 | `LHR_MIN_VALID_PACKET_SIZE_ENC` | 13 bytes | *(fixed)* | Minimum structurally valid Encrypted-variant packet (RFCN). |
+| `LHR_REPLAY_TABLE_SIZE` | 16 | *(none, compile-time)* | Number of senders whose last Nonce Counter is remembered for the replay check (12 bytes each, present in every build with `LHR_ENCRYPTION_SUPPORTED`). The check itself is switched with `setReplayProtection()`. |
 
 ### B.1 Compile-Time RAM/Feature Toggles (`LHR_RamConfig.h`, v1.3+)
 
@@ -1243,6 +1273,7 @@ typedef void (*LHR_DataReceivedCallback)(uint8_t* buf, size_t len);
 | `lhr_err_t setEncryptionKey(const uint8_t* key, size_t len)` | Sets the AES-128 PSK (16 bytes exactly). Does not itself enable encryption. Compiled out unless `LHR_ENCRYPTION_SUPPORTED`. |
 | `lhr_err_t enableEncryption(bool state)` | Enables/disables Encryption Mode. Enabling requires a key already set (`LHR_ERR_NO_KEY_SET` otherwise); disabling always succeeds. Compiled out unless `LHR_ENCRYPTION_SUPPORTED`. |
 | `bool isEncryptionEnabled() const` | Current Encryption Mode state. Compiled out unless `LHR_ENCRYPTION_SUPPORTED`. |
+| `void setReplayProtection(bool enabled)` | Enables/disables the replay check on received Encrypted packets (default: enabled). Switching it from off to on clears the remembered counters; the setting is not persisted. Compiled out unless `LHR_ENCRYPTION_SUPPORTED`. |
 | `int16_t getLastRadioError() const` | RadioLib status code from the last `startTransmit()` call. |
 | `void printNeighborTable()` | Debug-only: prints the neighbor table. Compiled out unless `LHR_DEBUG` is defined. |
 | `void setMinimumAcceptedHops(uint8_t hops)` | Testing utility — see [Appendix E](#16-appendix-e--testing-and-debug-features). |
