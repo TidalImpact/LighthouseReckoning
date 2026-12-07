@@ -329,7 +329,6 @@ lhr_update_result_t LighthouseReckoning::update() {
     } 
 
     if (_txInProgress) {
-        LHR_DEBUG_PRINTLN("[UPDATE] TX in progress");
         if (_txDone) {
             LHR_DEBUG_PRINTLN("[UPDATE] TX finished");
             _finishTx();
@@ -354,7 +353,7 @@ lhr_update_result_t LighthouseReckoning::update() {
     if (_waitingForDataRes) {
         lhr_update_result_t retryResult = _confirmDataRes();
         if (retryResult != LHR_UPDATE_IDLE) return retryResult;
-        if (_txInProgress) return LHR_UPDATE_TX_RESEND;
+        if (_txInProgress) return LHR_UPDATE_TX_STARTED;
     }
 
     if (_ndatPending && (!_waitingForDataRes || _hopsToHome == LHR_HOPS_NO_ROUTE) && (LHR_MILLIS() - _ndatScheduledMs) >= _ndatJitterMs) {

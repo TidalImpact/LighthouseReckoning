@@ -254,7 +254,7 @@ typedef enum lhr_update_result : uint8_t {
     LHR_UPDATE_TX_COMPLETE            = 6,  // Data packet successfully sent
     LHR_UPDATE_TX_BEACON_SCHEDULED    = 7,  // Reserved, currently never returned
     LHR_UPDATE_TX_BEACON_SEND         = 8,  // Beacon sent (NDAT or RFCN)
-    LHR_UPDATE_TX_RESEND              = 9,  // Packet resent after timeout
+    LHR_UPDATE_TX_STARTED             = 9,  // Retry machine started a transmission
     LHR_UPDATE_TX_NDAT                = 10, // NDAT sent after receiving RFCN
     LHR_UPDATE_TX_ERROR               = 11, // Transmit failed (radio error, TX watchdog, or NDAT could not be built/sent)
     LHR_UPDATE_NOT_CONFIGURED         = 12, // begin() was not called before use
