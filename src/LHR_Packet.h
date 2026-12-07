@@ -22,6 +22,8 @@
   #include <stddef.h>
 #endif
 
+#include "LHR_TypeDef.h"
+
 
 // ================================================================
 // Protocol Magic
