@@ -810,7 +810,7 @@ sequenceDiagram
 > cycles — roughly 45 seconds by default, across up to 6 physical DATA
 > transmissions and 3 RFCN broadcasts. A confirmed hop is surfaced as
 > `LHR_UPDATE_TX_DATA_CONFIRMED`, exhausting all cycles as
-> `LHR_UPDATE_TX_DATA_FAILED`. `update()` returns `LHR_UPDATE_TX_RESEND`
+> `LHR_UPDATE_TX_DATA_FAILED`. `update()` returns `LHR_UPDATE_TX_STARTED`
 > whenever the retry state machine has started a transmission (initial
 > send, resend, or RFCN).
 >
@@ -847,7 +847,7 @@ As specified in `PROTOCOL.md` §6.
 > **Reference implementation:** each of these mechanisms is externally
 > observable through a single status enumeration returned after each
 > internal processing step, including (among others) `LHR_UPDATE_RX_DATA`,
-> `LHR_UPDATE_RX_DATARES`, `LHR_UPDATE_TX_RESEND`,
+> `LHR_UPDATE_RX_DATARES`, `LHR_UPDATE_TX_STARTED`,
 > `LHR_UPDATE_TX_DATA_CONFIRMED`, and `LHR_UPDATE_TX_DATA_FAILED`. The full
 > enumeration is listed in
 > [Appendix A](#12-appendix-a--result-and-error-code-reference). The
@@ -1143,7 +1143,7 @@ reference implementation's own API-level status and error reporting.
 | `LHR_UPDATE_TX_COMPLETE` | 6 | A transmission finished and the radio is back in receive mode. Reported by a later `update()` call than the one that started it. |
 | `LHR_UPDATE_TX_BEACON_SCHEDULED` | 7 | Unused by the reference implementation. |
 | `LHR_UPDATE_TX_BEACON_SEND` | 8 | Beacon sent (NDAT or RFCN). |
-| `LHR_UPDATE_TX_RESEND` | 9 | The retry state machine started a transmission (initial send, resend, or RFCN). |
+| `LHR_UPDATE_TX_STARTED` | 9 | The retry state machine started a transmission (initial send, resend, or RFCN). |
 | `LHR_UPDATE_TX_NDAT` | 10 | A scheduled NDAT was sent (reply to RFCN, reactive, or route-lost). The periodic beacon is reported as `LHR_UPDATE_TX_BEACON_SEND` instead. |
 | `LHR_UPDATE_TX_ERROR` | 11 | Radio reported a transmit failure, the TX watchdog expired, or a scheduled NDAT could not be built or transmitted. |
 | `LHR_UPDATE_NOT_CONFIGURED` | 12 | Setup was not completed before use. |
