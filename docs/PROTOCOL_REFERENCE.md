@@ -365,6 +365,8 @@ monotonic counter, per `PROTOCOL.md` §2.11.
 > switched with `setReplayProtection(bool)`, and the setting is not persisted.
 > The table is cleared when the check is switched from off to on, when a new
 > key is set with `setEncryptionKey()`, and by `beginAsHome()`/`beginAsNode()`.
+> `getReplayRejectCount()` returns the number of packets rejected by the check
+> since the last `beginAsHome()`/`beginAsNode()`.
 > It is only updated after successful authentication.
 >
 > Limits: the table is not persisted, so after a restart of the receiver a
@@ -1274,6 +1276,7 @@ typedef void (*LHR_DataReceivedCallback)(uint8_t* buf, size_t len);
 | `lhr_err_t enableEncryption(bool state)` | Enables/disables Encryption Mode. Enabling requires a key already set (`LHR_ERR_NO_KEY_SET` otherwise); disabling always succeeds. Compiled out unless `LHR_ENCRYPTION_SUPPORTED`. |
 | `bool isEncryptionEnabled() const` | Current Encryption Mode state. Compiled out unless `LHR_ENCRYPTION_SUPPORTED`. |
 | `void setReplayProtection(bool enabled)` | Enables/disables the replay check on received Encrypted packets (default: enabled). Switching it from off to on clears the remembered counters; the setting is not persisted. Compiled out unless `LHR_ENCRYPTION_SUPPORTED`. |
+| `uint32_t getReplayRejectCount() const` | Number of encrypted packets rejected by the replay check since the last `beginAsHome()`/`beginAsNode()`. Compiled out unless `LHR_ENCRYPTION_SUPPORTED`. |
 | `int16_t getLastRadioError() const` | RadioLib status code from the last `startTransmit()` call. |
 | `void printNeighborTable()` | Debug-only: prints the neighbor table. Compiled out unless `LHR_DEBUG` is defined. |
 | `void setMinimumAcceptedHops(uint8_t hops)` | Testing utility — see [Appendix E](#16-appendix-e--testing-and-debug-features). |
