@@ -516,6 +516,12 @@ public:
          */
         void        setReplayProtection(bool enabled);
 
+        /**
+         * @brief Number of encrypted packets rejected by the replay check since
+         *        the last reset.
+         */
+        uint32_t getReplayRejectCount() const { return _replayRejectCount; }
+
     #endif // LHR_ENCRYPTION_SUPPORTED
 
     // ------------------------------------------------------------------
@@ -780,6 +786,7 @@ private:
         lhr_replay_entry_t _replayTable[LHR_REPLAY_TABLE_SIZE] = {};
         bool               _replayProtection = true;
         uint32_t           _replayClock = 0;
+        uint32_t           _replayRejectCount = 0;
 
         /**
          * @brief Replay check on a nonce whose MIC was already verified.

@@ -53,6 +53,7 @@ void LighthouseReckoning::_reset() {
     for (auto& e : _replayTable) {
         e = {};
     }
+    _replayRejectCount = 0;
 #endif
 #ifdef LHR_ENABLE_OWN_DATA_BUFFER
     _ownDataPending         = false;

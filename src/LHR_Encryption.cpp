@@ -221,6 +221,7 @@ lhr_err_t LighthouseReckoning::_checkReplay(const uint8_t* nonce) {
     for (auto& e : _replayTable) {
         if (e.stamp != 0 && e.senderId == senderId) {
             if (counter <= e.counter) {
+                _replayRejectCount++;
                 LHR_DEBUG_PRINTLN("[ENC] Replay from 0x%08lX (counter %lu <= %lu)",
                                   (unsigned long)senderId, (unsigned long)counter, (unsigned long)e.counter);
                 return LHR_ERR_REPLAY;
