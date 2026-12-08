@@ -1142,9 +1142,9 @@ reference implementation's own API-level status and error reporting.
 | `LHR_UPDATE_RX_ERROR` | 5 | External error (e.g. radio receive failed). |
 | `LHR_UPDATE_TX_COMPLETE` | 6 | A transmission finished and the radio is back in receive mode. Reported by a later `update()` call than the one that started it. |
 | `LHR_UPDATE_TX_BEACON_SCHEDULED` | 7 | Unused by the reference implementation. |
-| `LHR_UPDATE_TX_BEACON_SEND` | 8 | Beacon sent (NDAT or RFCN). |
+| `LHR_UPDATE_TX_BEACON_HANDLED` | 8 | Periodic beacon handled: an RFCN was attempted or an NDAT was scheduled. Reported even if nothing went on air (duty cycle, channel busy, build failure); a scheduled NDAT is reported later as `LHR_UPDATE_TX_NDAT`. |
 | `LHR_UPDATE_TX_STARTED` | 9 | The retry state machine started a transmission (initial send, resend, or RFCN). |
-| `LHR_UPDATE_TX_NDAT` | 10 | A scheduled NDAT was sent (reply to RFCN, reactive, or route-lost). The periodic beacon is reported as `LHR_UPDATE_TX_BEACON_SEND` instead. |
+| `LHR_UPDATE_TX_NDAT` | 10 | A scheduled NDAT was sent (reply to RFCN, reactive, or route-lost). |
 | `LHR_UPDATE_TX_ERROR` | 11 | Radio reported a transmit failure, the TX watchdog expired, or a scheduled NDAT could not be built or transmitted. |
 | `LHR_UPDATE_NOT_CONFIGURED` | 12 | Setup was not completed before use. |
 | `LHR_UPDATE_TX_DATA_CONFIRMED` | 13 | DATA_RES matched pending ack — hop confirmed. |

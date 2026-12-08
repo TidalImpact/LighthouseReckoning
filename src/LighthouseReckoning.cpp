@@ -384,7 +384,7 @@ lhr_update_result_t LighthouseReckoning::update() {
         _sendBeacon();
         _beaconDue = false;
         _lastBeaconMs = LHR_MILLIS();
-        return LHR_UPDATE_TX_BEACON_SEND;
+        return LHR_UPDATE_TX_BEACON_HANDLED;
     }
 
     if (!_waitingForDataRes) {
