@@ -325,6 +325,10 @@ static float smoothLinkValue(float oldValue, float sample) {
 }
 
 lhr_err_t LighthouseReckoning::_updateNeighbor(uint32_t Id, uint8_t hops, float rssi, float snr) {
+    if (Id == LHR_FORBIDDEN_NODE_ID || Id == _deviceId) {
+        LHR_DEBUG_PRINTLN("[ROUTE] Rejecting invalid neighbor Id 0x%08lX", (unsigned long)Id);
+        return LHR_OK;
+    }
     if (hops < _minimumAcceptedHops) {
         LHR_DEBUG_PRINTLN("[ROUTE] minimumAcceptedHops: rejecting 0x%08lX (hops=%d < min=%d)", (unsigned long)Id, hops, _minimumAcceptedHops);
         return LHR_OK;
