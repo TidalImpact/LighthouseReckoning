@@ -173,6 +173,17 @@ void LighthouseReckoning::_handleDATA(uint8_t* buf, size_t len, float rssi, floa
     uint8_t packet[LHR_DATA_OFFSET_PAYLOAD + LHR_MAX_PAYLOAD_ENC];
     size_t  packetLen = 0;
     if (_encryptionEnabled) {
+        // The receiver ID is not encrypted: skip decryption of packets for other nodes.
+        uint32_t encReceiverId =
+            ((uint32_t)buf[LHR_DATA_ENC_OFFSET_RECEIVER + 0] << 24) |
+            ((uint32_t)buf[LHR_DATA_ENC_OFFSET_RECEIVER + 1] << 16) |
+            ((uint32_t)buf[LHR_DATA_ENC_OFFSET_RECEIVER + 2] <<  8) |
+             (uint32_t)buf[LHR_DATA_ENC_OFFSET_RECEIVER + 3];
+        if (encReceiverId != _deviceId) {
+            LHR_DEBUG_PRINTLN("[DATA] Not for us (receiver=0x%08lX, we are 0x%08lX), dropping", (unsigned long)encReceiverId, (unsigned long)_deviceId);
+            _startReceive();
+            return;
+        }
         lhr_err_t err = _verifyAndDecryptDataPacket(buf, len, packet, &packetLen);
         if (err != LHR_OK) {
             LHR_DEBUG_PRINTLN("[DATA] Decrypt/verify failed, err=%d", err);
