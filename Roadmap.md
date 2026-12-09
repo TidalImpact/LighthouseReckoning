@@ -34,23 +34,34 @@
 
 ---
 
-## v1.4 — Neighbour Evaluation & Routing Foundation
+## v1.4 — Link Diagnostics & Replay Protection
 
-- Split neighbour table into two parts:
-  - **Routing-neighbour table:** nodes we actually route through
-  - **Incoming-neighbour table:** nodes sending to us
-- Weighted neighbour score
-- Initial score factors:
-  - Hops to home
-  - SNR
-  - RSSI
-- Track retry reliability as additional neighbour information
-- Keep the score extensible for additional metrics
-- Debug logging
+- Per-neighbour link diagnostics (smoothed RSSI/SNR, DATA round-trip counters), collected for diagnostics only
+- Retry and route-loss handling (next-hop judgement, hold-down)
+- Replay protection for encrypted packets
+- nRF52 encryption storage backend
+
+Not part of 1.4 (moved to the 2.x series): split routing/incoming neighbour
+tables, weighted neighbour score (hops, SNR, RSSI), retry reliability as a
+routing input.
 
 ---
 
-## v1.5 — Learning: Timing
+## v1.5 — Wire Abstraction
+
+- Separate the packet format from the routing logic, so that a future
+  protocol version only replaces the packet layer
+- No change on the air: packets stay byte-identical to 1.4
+
+---
+
+## v2.0 — New Wire Protocol
+
+- New packet format
+
+---
+
+## v2.1 — Learning: Timing
 
 - Per-neighbour timestamp logging
 - Interval estimation
@@ -61,7 +72,7 @@
 
 ---
 
-## v1.6 — Experimental: Mobility Detection
+## v2.2 — Experimental: Mobility Detection
 
 - Detect whether a node is stationary or moving
 - RSSI/SNR trends
@@ -72,7 +83,7 @@
 
 ---
 
-## v1.7 — Experimental: Link Behaviour
+## v2.3 — Experimental: Link Behaviour
 
 - Track how link quality changes over time
 - Identify stable vs. unstable links
@@ -82,7 +93,7 @@
 
 ---
 
-## v1.8 — Experimental: Spreading Factor (SF) / Bandwidth (BW) Suitability
+## v2.4 — Experimental: Spreading Factor (SF) / Bandwidth (BW) Suitability
 
 - Learn which **SF/BW combinations** are likely to work for each link without actually switching them
 - Compare lower SF/BW combinations for:
@@ -94,13 +105,13 @@
 - Learn the trade-off between reliability, airtime and data rate
 - Use RSSI/SNR, retry history and observed link behaviour as inputs
 - Try to find an efficient way to **guess or calculate a good SF/BW combination**
-- Pure data collection to prepare for Multi-SF/Multi-BW in V2
+- Pure data collection to prepare for Multi-SF/Multi-BW
 
 ---
 
-# V2.0 — Protocol Redesign
+## v2.5 — Advanced Routing
 
-- Advanced packet format
+- Weighted neighbour score and split neighbour tables (moved from 1.4)
 - Multi-SF / Multi-BW
 - SF/BW fallback and negotiation
 - Failure detection
