@@ -247,6 +247,7 @@ void LighthouseReckoning::_sendDATARES(uint32_t receiverId, uint8_t seqNum) {
         lhr_err_t err = _buildEncryptedDATARES(buf, receiverId, seqNum);
         if (err != LHR_OK) {
             LHR_DEBUG_PRINTLN("[DATA_RES] Encrypted build failed, err=%d", err);
+            _startReceive();
             return;
         }
         _transmit(buf, LHR_DATARES_ENC_LEN);
@@ -268,6 +269,7 @@ void LighthouseReckoning::_sendNdatNack() {
         uint8_t buf[LHR_NDAT_ENC_LEN];
         lhr_err_t err = _buildEncryptedNDAT(buf);
         if (err != LHR_OK) {
+            _startReceive();
             LHR_DEBUG_PRINTLN("[NDAT] Encrypted NACK build failed, err=%d", err);
             return;
         }
