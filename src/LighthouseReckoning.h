@@ -91,7 +91,7 @@
 // ================================================================
 
 #define LHR_VERSION_MAJOR (1)
-#define LHR_VERSION_MINOR (3)
+#define LHR_VERSION_MINOR (4)
 #define LHR_VERSION_PATCH (0)
 
 
@@ -121,7 +121,7 @@ public:
     }
     
     /**
-     * @brief Get the library version as a human-readable string (e.g. "1.3.0").
+     * @brief Get the library version as a human-readable string (e.g. "1.4.0").
      * @return Pointer to a static, null-terminated version string.
      */
     static const char* getVersionString() {
