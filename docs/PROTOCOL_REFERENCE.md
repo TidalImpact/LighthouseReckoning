@@ -225,7 +225,8 @@ from.
 > save RAM on constrained targets). Each entry (`lhr_neighbor_t`) tracks
 > Node ID, Hop Count, signal strength (RSSI), last-seen time, and the
 > link diagnostics described below.
-> `_handleNDAT()` passes every valid NDAT to `_updateNeighbor()`. A device
+> `_handleNDAT()` passes every valid NDAT to `_updateNeighbor()`, which ignores
+> a Sender ID of `LHR_FORBIDDEN_NODE_ID` (0) and the Node's own ID. A device
 > that is not yet in the table is added only if `_isAdmissibleNeighbor()`
 > accepts it (see [Section 4](#4-routing-algorithm)); a known neighbor is
 > always updated, including to Hop Count 255. When the table is full, a
@@ -308,9 +309,11 @@ devices share a single 128-bit AES Pre-Shared Key (PSK).
 > `enableEncryption(true)` activates it but fails with `LHR_ERR_NO_KEY_SET`
 > if no key has been set yet, and with `LHR_ERR_STORE_NOT_INIT` or
 > `LHR_ERR_STORE_WRITE_FAIL` if the Nonce Counter storage cannot be opened
-> or written, and, on nRF52, with `LHR_ERR_STORE_READ_FAIL` if a stored
-> Nonce Counter exists but cannot be read. It may be called repeatedly. `enableEncryption(false)`
-> always succeeds. Current state is queryable via `isEncryptionEnabled()`.
+> or written, and, on ESP32 and nRF52, with `LHR_ERR_STORE_READ_FAIL` if a
+> stored Nonce Counter exists but cannot be read or reads as `0xFFFFFFFF`.
+> RP2040 cannot detect this: an erased EEPROM-emulation area also reads as
+> `0xFFFFFFFF`, which is taken as "no counter stored yet". It may be called
+> repeatedly. `enableEncryption(false)` always succeeds. Current state is queryable via `isEncryptionEnabled()`.
 
 ### 2.11 Nonce
 
@@ -332,7 +335,10 @@ monotonic counter, per `PROTOCOL.md` §2.11.
 > ungraceful restart. Storage backend is `Preferences`/NVS on ESP32, an
 > `EEPROM` emulation on RP2040/Pico, and `InternalFS` (LittleFS) on nRF52
 > with an Adafruit-based core, all implemented in
-> `LHR_EncryptionStore.cpp`. On ESP32 the storage is opened only once per
+> `LHR_EncryptionStore.cpp`. The counter is stored in the NVS namespace
+> `lhr_sec` (key `nonce`) on ESP32, at EEPROM address 0–3 (`EEPROM.begin(32)`)
+> on RP2040, and in the file `/lhr_nonce.bin` on nRF52; other code on the same
+> device must not use these locations. On ESP32 the storage is opened only once per
 > program run. Every call of `enableEncryption(true)` reloads the stored
 > counter, which skips up to 100 values.
 >
@@ -365,9 +371,10 @@ monotonic counter, per `PROTOCOL.md` §2.11.
 > switched with `setReplayProtection(bool)`, and the setting is not persisted.
 > The table is cleared when the check is switched from off to on, when a new
 > key is set with `setEncryptionKey()`, and by `beginAsHome()`/`beginAsNode()`.
-> `getReplayRejectCount()` returns the number of packets rejected by the check
-> since the last `beginAsHome()`/`beginAsNode()`.
-> It is only updated after successful authentication.
+> It is only updated after successful authentication, so a DATA packet that is
+> addressed to another Node (discarded before decryption, see §3.5.1) is not
+> recorded. `getReplayRejectCount()` returns the number of packets rejected by
+> the check since the last `beginAsHome()`/`beginAsNode()`.
 >
 > Limits: the table is not persisted, so after a restart of the receiver a
 > recorded packet is accepted once; a sender that was evicted from the table is
@@ -454,8 +461,8 @@ Home, potentially across multiple relayed hops.
 > **Reference implementation — reception order:** `_checkLoraData()` drops
 > every DATA packet at once, without any reply, while `_waitingForDataRes`
 > is set. Otherwise `_handleDATA()` proceeds as follows: (1) a packet whose
-> Receiver ID is not this Node's is discarded (in Encrypted Mode only after
-> decryption); (2) if the Node is not Home and `_hopsToHome` is
+> Receiver ID is not this Node's is discarded (in Encrypted Mode already before
+> decryption, because the Receiver ID is read from the wire as AAD); (2) if the Node is not Home and `_hopsToHome` is
 > `LHR_HOPS_NO_ROUTE`, `_sendNdatNack()` is called and the packet is
 > dropped, with no DATA_RES, no duplicate-cache entry and no custody; (3)
 > `_sendDATARES()` confirms the hop; (4) `_isDuplicateData()` checks for a
@@ -613,8 +620,10 @@ per-hop decrypt-then-re-encrypt for DATA.
 > `LHR_NONCE_UPPER_BYTE_MAX_ATTEMPTS − 1` in ascending order. The refusal
 > of §3.1 is an ordinary Encrypted NDAT.
 >
-> A relayed DATA packet is fully decrypted (in `_handleDATA()`) before the
-> Receiver ID comparison and any TTL/duplicate/forwarding logic runs — reusing the same plaintext-layout
+> In `_handleDATA()` the Receiver ID is read from the wire first (it is AAD,
+> not ciphertext), and a DATA packet for another Node is discarded without
+> decryption. A packet for this Node is fully decrypted before any
+> TTL/duplicate/forwarding logic runs — reusing the same plaintext-layout
 > code path as unencrypted DATA, by normalizing into a local buffer at the
 > unencrypted offsets (§3.1) rather than duplicating that logic for the
 > encrypted layout. On forwarding, `_forwardDataPacket()` always
@@ -1119,7 +1128,7 @@ reference implementation's own API-level status and error reporting.
 | `LHR_ERR_NONCE_EXHAUSTED` | 17 | Nonce Counter within `LHR_NONCE_BATCH_SIZE` of `LHR_NONCE_COUNTER_MAX`; the packet is not built. Logged only. |
 | `LHR_ERR_STORE_NOT_INIT` | 18 | Nonce-counter storage backend was not opened before use. |
 | `LHR_ERR_STORE_WRITE_FAIL` | 19 | NVS/EEPROM write for the Nonce Counter failed. |
-| `LHR_ERR_STORE_READ_FAIL` | 20 | Nonce-counter file exists but could not be read (nRF52 only); `enableEncryption(true)` fails and encryption stays off. |
+| `LHR_ERR_STORE_READ_FAIL` | 20 | A stored Nonce Counter exists but could not be read or reads as `0xFFFFFFFF` (ESP32 and nRF52); `enableEncryption(true)` fails and encryption stays off. |
 | `LHR_ERR_REPLAY` | 21 | MIC valid, but the Nonce Counter is not greater than the last one accepted from this sender (replay check, §2.11). Handled like a failed decryption; visible only in debug output. |
 
 ### `lhr_tx_result` — transmission attempt outcomes
@@ -1210,11 +1219,11 @@ All values below are configurable defaults in the reference implementation
 
 ### B.1 Compile-Time RAM/Feature Toggles (`LHR_RamConfig.h`, v1.3+)
 
-Separate from the runtime defaults above, `LHR_RamConfig.h` offers compile-time feature toggles that trade functionality for static RAM, intended for RAM-constrained targets (e.g. classic AVR Arduinos). All toggles are enabled by default and are edited directly in that file (no sketch-side configuration).
+Separate from the runtime defaults above, `LHR_RamConfig.h` offers compile-time feature toggles that trade functionality for static RAM, intended for RAM-constrained targets (e.g. classic AVR Arduinos). All toggles are enabled by default. A toggle is disabled by defining its `LHR_DISABLE_<NAME>` macro, either in the build flags (for example `-DLHR_DISABLE_OWN_DATA_BUFFER`) or in that file before it is evaluated; no sketch-side configuration is needed.
 
 | Toggle | Default | RAM cost when enabled | Effect when disabled |
 | :--- | :--- | :--- | :--- |
-| `LHR_ENABLE_OWN_DATA_BUFFER` | enabled | ~248 bytes | `sendData()` returns `LHR_ERR_BUSY` whenever any transmission — own or forwarded — is already in progress, instead of queuing one local packet (v1.2.0 behavior; see §3.1). |
+| `LHR_ENABLE_OWN_DATA_BUFFER` (disable with `LHR_DISABLE_OWN_DATA_BUFFER`) | enabled | ~248 bytes | `sendData()` returns `LHR_ERR_BUSY` whenever any transmission — own or forwarded — is already in progress, instead of queuing one local packet (v1.2.0 behavior; see §3.1). |
 
 
 ---
