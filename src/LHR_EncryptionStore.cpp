@@ -28,6 +28,7 @@
 static Preferences prefs;
 static const char* NVS_NAMESPACE = "lhr_sec";
 static const char* NVS_KEY       = "nonce";
+static const uint32_t NVS_INVALID_COUNTER = 0xFFFFFFFFUL;
 
 
 // Preferences::begin() fails when the namespace is already open, and
@@ -52,7 +53,12 @@ lhr_err_t LighthouseReckoning::_loadNonceCounter(uint32_t* counter) {
         return LHR_OK;
     }
 
-    *counter = prefs.getUInt(NVS_KEY, 0);
+    // getUInt() returns the default on any read error; 0xFFFFFFFF is never a valid counter.
+    uint32_t value = prefs.getUInt(NVS_KEY, NVS_INVALID_COUNTER);
+    if (value == NVS_INVALID_COUNTER) {
+        return LHR_ERR_STORE_READ_FAIL;
+    }
+    *counter = value;
     return LHR_OK;
 }
 
@@ -164,7 +170,7 @@ bool LighthouseReckoning::_storeNonceCounter(uint32_t counter) {
 
 #else
   #error "LHR: no nonce storage backend for this platform (supported: ESP32, RP2040, nRF52 Adafruit core)"
-  
+
 #endif // board selection
 
 #endif // LHR_ENCRYPTION_SUPPORTED
