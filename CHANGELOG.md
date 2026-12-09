@@ -2,6 +2,45 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.4.0] - 2026-12-09
+
+### Added
+
+* Replay protection for encrypted packets: after the MIC check, the Nonce Counter of a received packet must be greater than the last one accepted from the same sender, otherwise the packet is dropped (`LHR_ERR_REPLAY`, visible in debug output only). Enabled by default; `setReplayProtection()` switches it, `getReplayRejectCount()` returns the number of rejected packets.
+* Per-neighbor link diagnostics (smoothed RSSI and SNR, DATA/DATA_RES round-trip counters), shown by `printNeighborTable()`. They do not influence routing.
+* nRF52 (Adafruit-based cores) support for encryption: nonce counter storage on InternalFS (`/lhr_nonce.bin`).
+* `LHR_DISABLE_OWN_DATA_BUFFER` can be defined in the build flags.
+
+### Changed
+
+* **API:** `LHR_UPDATE_TX_RESEND` is renamed to `LHR_UPDATE_TX_STARTED` and `LHR_UPDATE_TX_BEACON_SEND` to `LHR_UPDATE_TX_BEACON_HANDLED` (values unchanged). `LHR_UPDATE_TX_STARTED` covers every transmission started by the retry state machine, `LHR_UPDATE_TX_BEACON_HANDLED` a handled periodic beacon even if nothing went on air.
+* `sendData()` takes `const uint8_t*`.
+* The buffer passed to the `onDataReceived()` callback is the receive buffer itself and is valid only during the call.
+* Routing and retry behavior (no change to any packet layout): a relay without a route refuses a DATA packet with an NDAT advertising hop count 255 instead of confirming it; the RFCN of a retry cycle no longer clears the neighbor table, the next hop is judged after the RFCN wait; after a lost route a hold-down window (2 x resend delay) limits which neighbors are admitted, then an RFCN is sent; a Node never holds a hop count above 254. See `docs/PROTOCOL_REFERENCE.md` sections 2.3, 2.4, 4 and 5.
+* In Encrypted Mode a DATA packet addressed to another Node is discarded before decryption (the Receiver ID is AAD).
+* `LHR_RamConfig.h`: the own-data buffer is disabled with `LHR_DISABLE_OWN_DATA_BUFFER` (build flag or file).
+* The debug line `[UPDATE] TX in progress`, printed on every loop iteration during a transmission, was removed.
+* Removed unused critical-section macros.
+* The build fails with an error on platforms that define `LHR_ENCRYPTION_SUPPORTED` but have no nonce storage backend.
+
+### Fixed
+
+* An encrypted DATA_RES or refusal NDAT that could not be built left the radio without receive mode until the next transmission.
+* The hop-metadata space check used the unencrypted limit in Encrypted Mode.
+* A neighbor at hop count 254 could be selected as parent and led to an inconsistent route state.
+* nRF52 and ESP32: an unreadable nonce counter made the counter restart silently at 0. `enableEncryption(true)` now fails with `LHR_ERR_STORE_READ_FAIL`.
+* NDAT packets with sender ID 0 or the Node's own ID no longer create neighbor entries.
+* Debug output: corrected hex dump padding; `%u`/`%08lX` with explicit casts for portable printf on 16-bit and 32-bit targets.
+* `LHR_Packet.h` includes `LHR_TypeDef.h` (it uses `LHR_MIC_LEN`).
+
+### Known Limitations
+
+* The sequence number starts at 0 again after a restart; the duplicate cache holds 8 entries and has no time component.
+* A lost or unreadable nonce counter cannot be detected on RP2040 (an erased EEPROM area reads as "no counter stored"). On nRF52, recovering from `LHR_ERR_STORE_READ_FAIL` requires deleting the nonce file, which restarts the counter.
+* The duty-cycle window is a fixed period, not a sliding window.
+* A DATA packet that arrives while the Node waits for its own DATA_RES is dropped without a reply. A neighbor that is itself waiting sends no NDAT and can be judged silent.
+* The relay device ID in the experimental hop metadata is little-endian, unlike all other IDs.
+
 ## [1.3.0] - 2026-10-16
 
 ### Added
