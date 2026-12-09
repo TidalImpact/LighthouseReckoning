@@ -1,8 +1,8 @@
 # Lighthouse Reckoning
 
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
-![Version](https://img.shields.io/badge/version-1.3.0-informational.svg)
-![Platform](https://img.shields.io/badge/platform-Arduino%20%7C%20RP2040%20%7C%20ESP32-lightgrey.svg)
+![Version](https://img.shields.io/badge/version-1.4.0-informational.svg)
+![Platform](https://img.shields.io/badge/platform-Arduino%20%7C%20RP2040%20%7C%20ESP32%20%7C%20nRF52-lightgrey.svg)
 ![RadioLib](https://img.shields.io/badge/built%20on-RadioLib-orange.svg)
 [![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.22033929-blue.svg)](https://doi.org/10.5281/zenodo.22033929)
 
@@ -61,7 +61,7 @@ the best path to Home as neighbors may come and go, signal strengths shift,
 and hop counts change.
 
 A single LoRa link is straightforward. Once several devices
-communicate across multiple hops, a concept for routing, 
+communicate across multiple hops, a concept for routing,
 retries, and loop avoidance becomes inevitable.
 Lighthouse Reckoning handles the routing and reliability
 layer, reducing application programming to a few commands
@@ -76,7 +76,7 @@ like `sendData()`, `update()` and `onDataReceived()`
 - Optional duty cycle budgeting depending on region regulations
 - Compact wire format with a 2-byte minimum packet size and a 16-byte DATA header (23 bytes encrypted). The library has no dependencies beyond RadioLib.
 - Power-aware scheduling: `getNextUpdateInMs()` tells the application how long it may sleep before `update()` is needed again, while DIO1 interrupts still wake it early for incoming packets
-- Optional single-slot queue for locally originated data, so `sendData()` can accept a packet while a forwarding cycle is active (toggle `LHR_ENABLE_OWN_DATA_BUFFER` in `LHR_RamConfig.h`)
+- Optional single-slot queue for locally originated data, so `sendData()` can accept a packet while a forwarding cycle is active (disable with `LHR_DISABLE_OWN_DATA_BUFFER` to save RAM, see `LHR_RamConfig.h`)
 
 ## Architecture
 
@@ -116,16 +116,24 @@ not from tracking the packet's whole journey.
 
 ## Supported Hardware
 
-Runs on any Arduino-compatible platform, tested on RP2040 and ESP32.
+| Platform | Status | Encryption storage |
+|---|---|---|
+| RP2040 (Raspberry Pi Pico) | tested and supported | EEPROM emulation |
+| ESP32 | tested and supported | Preferences (NVS) |
+| nRF52 (Adafruit-based cores) | tested and supported | InternalFS |
+
+The nRF52 support includes the Seeed XIAO nRF52840 and the Seeed SenseCAP
+Solar Node, which runs natively with the library.
+
 Channel Activity Detection and the single-DIO1-interrupt design have
 been validated on the SX126x radio family (e.g. SX1262); other
 RadioLib-supported radios are expected to work for basic send/receive, but
 their CAD and interrupt behavior haven't been separately verified.
 
-Optional encryption additionally requires a target with non-volatile
-storage for the nonce counter — currently ESP32 and RP2040. It is compiled
-out automatically on unsupported targets (e.g. classic AVR), which continue
-to run unencrypted.
+Optional encryption requires a target with non-volatile storage for the
+nonce counter, which is why the table lists one for each platform. It is
+compiled out automatically on unsupported targets (e.g. classic AVR), which
+continue to run unencrypted.
 
 ## Installation
 
@@ -153,9 +161,9 @@ sleep-aware pattern from [`examples/RP2040/SleepyNode`](examples/RP2040/SleepyNo
 #include <LighthouseReckoning.h>
 
 #define PIN_CS    17
-#define PIN_DIO1  20
-#define PIN_RST   21
-#define PIN_BUSY  22
+#define PIN_DIO1  22
+#define PIN_RST   20
+#define PIN_BUSY  21
 
 SX1262 radio = new Module(PIN_CS, PIN_DIO1, PIN_RST, PIN_BUSY);
 LighthouseReckoning lhr;
@@ -208,7 +216,8 @@ above work out of the box without touching any of this.
 | Duty cycle limiting | `toggleDutyCycleLimit()` / `setDutyCycleLimit()` | off; 1 % (EU868) when enabled |
 | Encryption key | `setEncryptionKey()` | none set |
 | Encryption enabled | `enableEncryption()` | off |
-| Own-data queue slot | `LHR_ENABLE_OWN_DATA_BUFFER` in `LHR_RamConfig.h` | enabled (~248 bytes RAM) |
+| Replay check (encrypted packets) | `setReplayProtection()` | on |
+| Own-data queue slot | `LHR_DISABLE_OWN_DATA_BUFFER` (build flag or `LHR_RamConfig.h`) | enabled (~248 bytes RAM) |
 
 ## Documentation
 
@@ -234,9 +243,13 @@ Optional AES-128-CCM encryption is available as of v1.1 (`setEncryptionKey()` /
 `enableEncryption()`), providing per-hop confidentiality and authentication
 using a single network-wide Pre-Shared Key. It is applied hop-by-hop rather
 than end-to-end — every relay decrypts and re-encrypts each packet it
-forwards — and it does **not** yet include replay protection: a captured,
-validly-encrypted packet can currently be re-transmitted and will still pass
-authentication. All devices on a network must be configured with the same
+forwards. The wire format itself does not provide replay protection; since
+v1.4 the library adds a replay check on the nonce counter of received
+encrypted packets (`setReplayProtection()`). It is limited: the counters are
+kept in RAM only, a sender that is not (or no longer) in the table is
+accepted, and a packet that is captured and delivered late is not detected.
+See [docs/PROTOCOL_REFERENCE.md §2.11](docs/PROTOCOL_REFERENCE.md#211-nonce)
+for the details. All devices on a network must be configured with the same
 encryption setting and key; mismatched configuration causes packets to be
 silently dropped rather than misinterpreted. See
 [docs/PROTOCOL.md §9](docs/PROTOCOL.md#9-security-considerations) for the
