@@ -3,8 +3,8 @@
  * File:       LHR_EncryptionStore.cpp
  * Author:     Fynn Jannis Schulz
  * Co-Design:  Jan Schulz
- * Version:    1.3.0
- * Platform:   ESP32 / RP2040 (Pico)
+ * Version:    1.4.0
+ * Platform:   ESP32 / RP2040 (Pico) / nRF52
  * Description:
  *   Platform-specific persistent storage for the security nonce counter.
  *   Methods are members of LighthouseReckoning.

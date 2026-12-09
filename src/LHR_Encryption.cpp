@@ -3,8 +3,8 @@
  * File:       LHR_Encryption.cpp
  * Author:     Fynn Jannis Schulz
  * Co-Design:  Jan Schulz
- * Version:    1.3.0
- * Platform:   ESP32 / RP2040 (Pico)
+ * Version:    1.4.0
+ * Platform:   ESP32 / RP2040 (Pico) / nRF52
  * Description:
  *   AES-128 encryption logic for LighthouseReckoning packets.
  *   Handles key management, encryption/decryption, and nonce
